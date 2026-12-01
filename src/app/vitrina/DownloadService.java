@@ -1,0 +1,316 @@
+package app.vitrina;
+
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.IBinder;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/** Скачивает пакеты по очереди, распаковывает zip → apk и отдаёт установщику. */
+public class DownloadService extends Service {
+    private static final int NOTIF_ID = 1001;
+    private final ExecutorService queue = Executors.newSingleThreadExecutor();
+    private final AtomicInteger pending = new AtomicInteger();
+    private NotificationManager nm;
+    private long lastUi, lastNotif;
+
+    static class Cancelled extends RuntimeException { }
+
+    static class BadHash extends IOException {
+        BadHash(String m) { super(m); }
+    }
+
+    static void start(Context c, Models.Info info) { start(c, info, false); }
+
+    /** Скачать и сохранить файл в «Загрузки/Vitrina», не устанавливая (Android 10+). */
+    static void save(Context c, Models.Info info) { start(c, info, true); }
+
+    private static void start(Context c, Models.Info info, boolean save) {
+        if (save && Build.VERSION.SDK_INT < 29) {
+            Installs.set(info.pkg, new Installs.St(Installs.FAILED, "Сохранение в «Загрузки» доступно на Android 10 и новее"));
+            return;
+        }
+        if (Prefs.wifiOnly() && Util.isMetered(c)) {
+            Installs.set(info.pkg, new Installs.St(Installs.FAILED,
+                    "Включена загрузка только по Wi‑Fi, а сейчас мобильная сеть. Подключитесь к Wi‑Fi или отключите ограничение в настройках."));
+            return;
+        }
+        final boolean resume = Installs.get(info.pkg).kind == Installs.FAILED;   // после ошибки докачиваем, а не начинаем с нуля
+        Installs.set(info.pkg, new Installs.St(Installs.PREPARING));
+        Intent i = new Intent(c, DownloadService.class)
+                .putExtra("pkg", info.pkg).putExtra("appId", info.appId).putExtra("label", info.name)
+                .putExtra("resume", resume).putExtra("save", save).putExtra("ver", info.versionName.isEmpty() ? String.valueOf(info.versionCode) : info.versionName);
+        try {
+            c.startForegroundService(i);
+        } catch (RuntimeException e) {
+            Installs.set(info.pkg, new Installs.St(Installs.FAILED, "Система не разрешила запуск загрузки в фоне"));
+        }
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        nm = getSystemService(NotificationManager.class);
+        Installer.ensureChannels(this);
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null || intent.getStringExtra("pkg") == null) { stopSelf(); return START_NOT_STICKY; }
+        final String pkg = intent.getStringExtra("pkg");
+        final long appId = intent.getLongExtra("appId", 0);
+        final String label = intent.getStringExtra("label") == null ? pkg : intent.getStringExtra("label");
+        final boolean saveOnly = intent.getBooleanExtra("save", false);
+        final boolean resumeDl = intent.getBooleanExtra("resume", false);
+        final String ver = intent.getStringExtra("ver") == null ? "" : intent.getStringExtra("ver");
+        goForeground(notification(label, -1, pending.incrementAndGet() - 1));
+        queue.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    work(pkg, appId, label, saveOnly, ver, resumeDl);
+                } catch (Cancelled c) {
+                    Installer.deleteRec(Installer.workDir(DownloadService.this, pkg));
+                    Installs.set(pkg, new Installs.St(Installs.IDLE));
+                } catch (BadHash h) {
+                    Installer.deleteRec(Installer.workDir(DownloadService.this, pkg));
+                    Installs.set(pkg, new Installs.St(Installs.FAILED, h.getMessage()));
+                } catch (Throwable t) {
+                    // Частично скачанные части оставляем: следующая попытка продолжит с места остановки
+                    boolean partial = false;
+                    File[] fs = Installer.workDir(DownloadService.this, pkg).listFiles();
+                    if (fs != null) for (File f : fs) if (f.getName().matches("part\\d+\\.zip") && f.length() > 0) partial = true;
+                    Installs.set(pkg, new Installs.St(Installs.FAILED, Http.friendly(t)
+                            + (partial ? " Повторите — загрузка продолжится с места остановки." : "")));
+                } finally {
+                    Installs.clearCancel(pkg);
+                    if (pending.decrementAndGet() <= 0) {
+                        stopForeground(true);
+                        stopSelf();
+                    }
+                }
+            }
+        });
+        return START_NOT_STICKY;
+    }
+
+    @Override public void onDestroy() { queue.shutdown(); super.onDestroy(); }
+
+    private void work(String pkg, long appId, String label, boolean saveOnly, String ver, boolean resume) throws Exception {
+        try {
+            doWork(pkg, appId, label, saveOnly, ver, resume);
+        } catch (BadHash h) {
+            Installer.deleteRec(Installer.workDir(this, pkg));
+            if (!resume) throw h;
+            doWork(pkg, appId, label, saveOnly, ver, false);   // докачка дала битый файл — тихо качаем заново целиком
+        }
+    }
+
+    private void doWork(String pkg, long appId, String label, boolean saveOnly, String ver, boolean resume) throws Exception {
+        Installs.clearCancel(pkg);
+        Installs.set(pkg, new Installs.St(Installs.PREPARING));
+        List<Models.Link> links = Api.downloadLinks(appId, Util.installedVersion(this, pkg) < 0);
+        check(pkg);
+
+        long total = 0;
+        for (Models.Link l : links) total += l.size;
+        File dir = Installer.workDir(this, pkg);
+        if (!resume) {
+            Installer.deleteRec(dir);
+        } else {
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) if (!f.getName().matches("part\\d+\\.zip")) f.delete();
+        }
+        dir.mkdirs();
+
+        List<File> parts = new ArrayList<>();
+        long completed = 0;
+        for (int i = 0; i < links.size(); i++) {
+            File zip = new File(dir, "part" + i + ".zip");
+            long len = downloadTo(links.get(i).url, zip, pkg, label, completed, total, links.get(i).size, resume);
+            Installs.set(pkg, new Installs.St(Installs.PREPARING, "Проверка файла…"));
+            if (!Hash.verify(zip, links.get(i).hash)) {
+                throw new BadHash("Контрольная сумма не совпала: файл повреждён или подменён. Попробуйте ещё раз.");
+            }
+            completed += len;
+            parts.add(zip);
+        }
+        check(pkg);
+        List<File> apks = new ArrayList<>();
+        for (File z : parts) apks.addAll(unwrap(z, dir));
+        check(pkg);
+
+        if (saveOnly) {
+            String where = saveToDownloads(apks, label, ver);
+            Installer.deleteRec(dir);
+            Installs.set(pkg, new Installs.St(Installs.SAVED, where));
+            Installer.notifyAction(this, pkg, label, "Сохранено: " + where,
+                    new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
+        if (Prefs.autoInstall()) {
+            Installer.commit(this, pkg, label, apks);
+        } else {
+            Installs.putReady(pkg, apks);
+            Installs.set(pkg, new Installs.St(Installs.READY));
+            Installer.notifyAction(this, pkg, label, "Скачано. Нажмите, чтобы установить", Installer.openAppIntent(this, pkg));
+        }
+    }
+
+    /** Копирует APK в публичную папку через MediaStore; несколько файлов (splits) упаковывает в .apks. */
+    private String saveToDownloads(List<File> apks, String label, String ver) throws IOException {
+        String base = label.replaceAll("[\\\\/:*?\"<>|\\s]+", "_");
+        if (base.length() > 60) base = base.substring(0, 60);
+        String v = ver.replaceAll("[^0-9A-Za-z._-]", "");
+        boolean single = apks.size() == 1;
+        String name = base + (v.isEmpty() ? "" : "_" + v) + (single ? ".apk" : ".apks");
+        File src = apks.get(0), tmp = null;
+        if (!single) {
+            tmp = new File(getCacheDir(), "bundle.tmp");
+            try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new FileOutputStream(tmp))) {
+                z.setLevel(java.util.zip.Deflater.NO_COMPRESSION);
+                for (File f : apks) {
+                    z.putNextEntry(new ZipEntry(f.getName()));
+                    try (InputStream in = new java.io.FileInputStream(f)) {
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) > 0) z.write(buf, 0, n);
+                    }
+                    z.closeEntry();
+                }
+            }
+            src = tmp;
+        }
+        android.content.ContentValues cv = new android.content.ContentValues();
+        cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+        cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, single ? "application/vnd.android.package-archive" : "application/octet-stream");
+        cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Vitrina");
+        android.content.ContentResolver r = getContentResolver();
+        android.net.Uri u = r.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+        if (u == null) throw new IOException("Не удалось создать файл в «Загрузках»");
+        try (InputStream in = new java.io.FileInputStream(src); java.io.OutputStream out = r.openOutputStream(u)) {
+            byte[] buf = new byte[131072];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } finally {
+            if (tmp != null) tmp.delete();
+        }
+        return "Загрузки/Vitrina/" + name;
+    }
+
+    private void check(String pkg) { if (Installs.isCancelled(pkg)) throw new Cancelled(); }
+
+    private long downloadTo(String url, File target, String pkg, String label, long before, long total, long expected, boolean resume) throws IOException {
+        long have = resume && target.exists() ? target.length() : 0;
+        if (expected > 0 && have > expected) { target.delete(); have = 0; }
+        if (expected > 0 && have == expected) {                      // эта часть уже докачана
+            Installs.set(pkg, new Installs.St(Installs.DOWNLOADING, before + have, total));
+            return have;
+        }
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        Http.cdnHeaders(c);
+        if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
+        try {
+            int code = c.getResponseCode();
+            if (code == 416 && have > 0) {                           // сервер не принял докачку — начинаем часть заново
+                c.disconnect();
+                target.delete();
+                return downloadTo(url, target, pkg, label, before, total, expected, false);
+            }
+            boolean append = have > 0 && code == 206;
+            if (code != 200 && !append) throw new IOException("Сервер файлов ответил HTTP " + code);
+            if (!append) have = 0;
+            long len = c.getContentLengthLong();
+            if (total <= 0 && len > 0) total = len + have;
+            long written = have;
+            try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(target, append)) {
+                byte[] buf = new byte[131072];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    written += n;
+                    if (Installs.isCancelled(pkg)) throw new Cancelled();
+                    long now = System.currentTimeMillis();
+                    if (now - lastUi > 120) {
+                        lastUi = now;
+                        Installs.set(pkg, new Installs.St(Installs.DOWNLOADING, before + written, total));
+                    }
+                    if (now - lastNotif > 700) {
+                        lastNotif = now;
+                        int pct = total > 0 ? (int) Math.min(100, (before + written) * 100 / total) : -1;
+                        nm.notify(NOTIF_ID, notification(label, pct, 0));
+                    }
+                }
+            }
+            Installs.set(pkg, new Installs.St(Installs.DOWNLOADING, before + written, total));
+            return written;
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    /**
+     * RuStore отдаёт zip: внутри APK и baseline-профили; у app bundle — по архиву на каждый split.
+     * Если архив сам является APK (есть AndroidManifest.xml), берём его как есть.
+     */
+    private List<File> unwrap(File archive, File dir) throws IOException {
+        List<File> out = new ArrayList<>();
+        try (ZipFile z = new ZipFile(archive)) {
+            if (z.getEntry("AndroidManifest.xml") != null) { out.add(archive); return out; }
+            Enumeration<? extends ZipEntry> en = z.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                if (e.isDirectory() || !e.getName().toLowerCase().endsWith(".apk")) continue;
+                String name = e.getName();
+                name = name.substring(name.lastIndexOf('/') + 1);
+                File f = new File(dir, archive.getName().replace(".zip", "") + "-" + name);
+                try (InputStream in = z.getInputStream(e); FileOutputStream os = new FileOutputStream(f)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                }
+                out.add(f);
+            }
+        }
+        if (out.isEmpty()) throw new IOException("В архиве нет APK");
+        archive.delete();
+        return out;
+    }
+
+    private void goForeground(Notification n) {
+        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        else startForeground(NOTIF_ID, n);
+    }
+
+    private Notification notification(String label, int pct, int queued) {
+        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        String text = pct >= 0 ? "Загрузка: " + pct + "%" : "Подготовка…";
+        if (queued > 0) text += "  ·  в очереди: " + queued;
+        return new Notification.Builder(this, Installer.CH_DL)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle(label).setContentText(text)
+                .setOngoing(true).setOnlyAlertOnce(true)
+                .setProgress(100, Math.max(pct, 0), pct < 0)
+                .setContentIntent(pi).build();
+    }
+}

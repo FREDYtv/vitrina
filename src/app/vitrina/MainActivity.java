@@ -1,0 +1,341 @@
+package app.vitrina;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.util.ArrayList;
+
+public class MainActivity extends Activity implements Host {
+    private FrameLayout content, overlay;
+    private LinearLayout nav;
+    private View navWrap;
+    private boolean railMode;
+    private final Screen[] tabs = new Screen[3];
+    private final View[] tabViews = new View[3];
+    private final ArrayList<Screen> stack = new ArrayList<>();
+    private final ArrayList<View> stackViews = new ArrayList<>();
+    private View[] navItems = new View[3];
+    private TextView badge;
+    private int cur = -1;
+    private boolean darkAtCreate;
+
+    @Override protected void onCreate(Bundle b) {
+        T.apply(this);
+        darkAtCreate = T.dark;
+        setTheme(T.dark ? R.style.Dark : R.style.Light);
+        super.onCreate(b);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(T.bg));
+        getWindow().setStatusBarColor(T.bg);
+        getWindow().setNavigationBarColor(T.surface);
+        int flags = 0;
+        if (!T.dark) flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+
+        railMode = getResources().getConfiguration().smallestScreenWidthDp >= 600;   // планшет: навигация слева
+        LinearLayout root = railMode ? UI.row(this) : UI.col(this);
+        root.setBackgroundColor(T.bg);
+        FrameLayout stage = new FrameLayout(this);
+        content = new FrameLayout(this);
+        overlay = new FrameLayout(this);
+        stage.addView(content, new FrameLayout.LayoutParams(-1, -1));
+        stage.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        if (railMode) {
+            root.addView(buildNav(), new LinearLayout.LayoutParams(-2, -1));   // на всю высоту, ширина по содержимому
+            root.addView(stage, new LinearLayout.LayoutParams(0, -1, 1f));
+        } else {
+            root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1f));
+            root.addView(buildNav());
+        }
+        setContentView(root);
+
+        Updates.listener = new Runnable() {
+            @Override public void run() {
+                setBadge(Updates.updates.size());
+                if (tabs[1] != null) tabs[1].onUpdatesChanged();
+            }
+        };
+        selectTab(Prefs.lastTab() >= 0 && Prefs.lastTab() < 3 ? Prefs.lastTab() : 0);
+        setBadge(Updates.updates.size());
+        if (Prefs.checkOnStart()) {
+            App.main.postDelayed(new Runnable() {
+                @Override public void run() { Updates.scanIfStale(MainActivity.this); }
+            }, 1500);
+        }
+
+        if (Build.VERSION.SDK_INT >= 33 && !Prefs.sp.getBoolean("asked_notif", false)) {
+            Prefs.sp.edit().putBoolean("asked_notif", true).apply();
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+        }
+        if (b == null) handleIntent(getIntent());   // при перезапуске из-за темы ссылку второй раз не открываем
+        UpdateJob.schedule(this, false);
+        App.main.postDelayed(new Runnable() {
+            @Override public void run() { if (!isFinishing()) { if (CrashLog.exists(MainActivity.this)) CrashLog.askIfAny(MainActivity.this); else showWhatsNew(); } }
+        }, 600);
+    }
+
+    /** После обновления показываем короткое окно с изменениями последней версии. */
+    private void showWhatsNew() {
+        if (isFinishing()) return;
+        String ver = Util.installedVersionName(this, getPackageName());
+        String seen = Prefs.lastSeenVersion();
+        if (ver.equals(seen)) return;
+        boolean upgraded = !seen.isEmpty() || Prefs.sp.contains("device_id");   // не показываем при самой первой установке
+        Prefs.setLastSeenVersion(ver);
+        if (!upgraded || Changelog.ALL.length == 0 || !Changelog.ALL[0].version.equals(ver)) return;
+        Changelog.Entry e = Changelog.ALL[0];
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(ChangelogScreen.bodyView(this, e));
+        new AlertDialog.Builder(this).setTitle("Что нового в " + e.version).setView(sv)
+                .setPositiveButton("Отлично", null)
+                .setNeutralButton("Все изменения", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) { push(new ChangelogScreen()); }
+                }).show();
+    }
+
+    private View buildNav() {
+        nav = railMode ? UI.col(this) : UI.row(this);
+        nav.setBackgroundColor(T.surface);
+        if (railMode) { nav.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL); nav.setPadding(0, UI.dp(20), 0, UI.dp(8)); }
+        else nav.setPadding(0, UI.dp(6), 0, UI.dp(6));
+        String[] names = {"Главная", "Обновления", "Настройки"};
+        int[] icons = {Icons.HOME, Icons.UPDATE, Icons.SETTINGS};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            LinearLayout item = UI.col(this);
+            item.setGravity(Gravity.CENTER_HORIZONTAL);
+            item.setTag(new Object[]{icons[i], names[i]});
+            UI.press(item, 0x00000000, 0);
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { if (!stack.isEmpty()) closeAll(); selectTab(idx); }
+            });
+            if (railMode) {
+                item.setPadding(0, UI.dp(8), 0, UI.dp(8));
+                nav.addView(item, new LinearLayout.LayoutParams(-1, UI.WRAP));
+            } else {
+                nav.addView(item, UI.weight(UI.WRAP, 1));
+            }
+            navItems[i] = item;
+        }
+        if (railMode) {
+            LinearLayout rail = UI.row(this);
+            rail.addView(nav, new LinearLayout.LayoutParams(UI.dp(88), -1));
+            View vline = new View(this);
+            vline.setBackgroundColor(T.outline);
+            rail.addView(vline, new LinearLayout.LayoutParams(Math.max(1, UI.dp(1) / 2 + 1), -1));
+            navWrap = rail;
+            return rail;
+        }
+        View line = UI.divider(this);
+        LinearLayout wrap = UI.col(this);
+        wrap.addView(line);
+        wrap.addView(nav);
+        navWrap = wrap;
+        return wrap;
+    }
+
+    private void paintNav() {
+        for (int i = 0; i < 3; i++) {
+            LinearLayout item = (LinearLayout) navItems[i];
+            Object[] t = (Object[]) item.getTag();
+            boolean sel = i == cur;
+            item.removeAllViews();
+            FrameLayout pill = new FrameLayout(this);
+            pill.setBackground(UI.shape(sel ? T.accentSoft : 0x00000000, 12));
+            pill.addView(UI.icon(this, (Integer) t[0], sel ? T.accent : T.text2, 24),
+                    new FrameLayout.LayoutParams(UI.dp(24), UI.dp(24), Gravity.CENTER));
+            item.addView(pill, new LinearLayout.LayoutParams(UI.dp(60), UI.dp(32)));
+            item.addView(UI.tv(this, (String) t[1], 11.5f, sel ? T.accent : T.text2, sel ? 2 : 1), UI.lp(UI.WRAP, UI.WRAP, 0, 3, 0, 0));
+            if (i == 1 && Updates.updates.size() > 0) {
+                TextView bd = UI.tv(this, String.valueOf(Updates.updates.size()), 10, 0xFFFFFFFF, 2);
+                bd.setGravity(Gravity.CENTER);
+                bd.setBackground(UI.shape(0xFFE53935, 8));
+                bd.setPadding(UI.dp(4), 0, UI.dp(4), 0);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(UI.WRAP, UI.dp(16), Gravity.TOP | Gravity.END);
+                lp.setMargins(0, UI.dp(1), UI.dp(10), 0);
+                pill.addView(bd, lp);
+                bd.setMinWidth(UI.dp(16));
+            }
+        }
+    }
+
+    private Screen makeTab(int i) {
+        if (i == 0) return new HomeScreen();
+        if (i == 1) return new UpdatesScreen();
+        return new SettingsScreen();
+    }
+
+    private void selectTab(int i) {
+        if (cur == i) return;
+        if (cur >= 0 && tabs[cur] != null) { tabs[cur].onHide(); content.removeAllViews(); }
+        cur = i;
+        Prefs.setLastTab(i);
+        if (tabs[i] == null) {
+            tabs[i] = makeTab(i);
+            tabs[i].host = this;
+            tabs[i].ctx = this;
+            View built = tabs[i].build(this);
+            tabs[i].view = built;
+            tabViews[i] = new Centered(this, built, tabs[i].maxWidthDp());
+        }
+        content.addView(tabViews[i], new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER_HORIZONTAL));
+        paintNav();
+        tabs[i].onShow();
+    }
+
+    /** На планшете боковая панель остаётся видимой всегда. */
+    private void setNavVisible(boolean v) {
+        if (railMode || navWrap == null) return;
+        navWrap.setVisibility(v ? View.VISIBLE : View.GONE);
+    }
+
+    private void closeAll() {
+        while (!stack.isEmpty()) {
+            Screen s = stack.remove(stack.size() - 1);
+            View v = stackViews.remove(stackViews.size() - 1);
+            s.onHide(); s.onDestroy();
+            overlay.removeView(v);
+        }
+        nav.setVisibility(View.VISIBLE);
+        setNavVisible(true);
+    }
+
+    @Override public void push(Screen s) {
+        Screen below = top();
+        if (below != null) below.onHide();
+        s.host = this;
+        s.ctx = this;
+        View v = s.build(this);
+        s.view = v;
+        FrameLayout w = new FrameLayout(this);
+        w.setBackgroundColor(T.bg);
+        w.setClickable(true);
+        w.addView(new Centered(this, v, s.maxWidthDp()), new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER_HORIZONTAL));
+        overlay.addView(w, new FrameLayout.LayoutParams(-1, -1));
+        stack.add(s);
+        stackViews.add(w);
+        setNavVisible(false);
+        w.setAlpha(0f);
+        w.setTranslationX(UI.dp(36));
+        w.animate().alpha(1f).translationX(0).setDuration(180).start();
+        s.onShow();
+    }
+
+    @Override public void pop() {
+        if (stack.isEmpty()) return;
+        final Screen s = stack.remove(stack.size() - 1);
+        final View w = stackViews.remove(stackViews.size() - 1);
+        Util.hideKeyboard(w);
+        s.onHide();
+        w.animate().alpha(0f).translationX(UI.dp(36)).setDuration(150).withEndAction(new Runnable() {
+            @Override public void run() { overlay.removeView(w); s.onDestroy(); }
+        }).start();
+        if (stack.isEmpty()) setNavVisible(true);
+        Screen t = top();
+        if (t != null) t.onShow();
+    }
+
+    private Screen top() {
+        if (!stack.isEmpty()) return stack.get(stack.size() - 1);
+        return cur >= 0 ? tabs[cur] : null;
+    }
+
+    @Override public void openApp(Models.Brief preview, String pkg) { push(new DetailScreen(pkg, preview)); }
+    @Override public void openSearch(String q) { push(new SearchScreen(q)); }
+    @Override public void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    @Override public Activity activity() { return this; }
+
+    @Override public void restartTheme() { recreate(); }
+
+    @Override public void setBadge(int n) { paintNav(); }
+
+    @Override public void onBackPressed() {
+        Screen t = top();
+        if (!stack.isEmpty()) { if (!t.onBack()) pop(); return; }
+        if (t != null && t.onBack()) return;
+        if (cur != 0) { selectTab(0); return; }
+        super.onBackPressed();
+    }
+
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); handleIntent(i); }
+
+    private void handleIntent(Intent i) {
+        if (i == null) return;
+        if (Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null) {
+            Links.Target t = Links.parse(i.getData());
+            i.setData(null);
+            if (t == null) { toast("Эту ссылку Витрина открыть не умеет"); return; }
+            Screen cur = top();
+            if (!(cur instanceof DetailScreen && ((DetailScreen) cur).pkg.equals(t.pkg))) openApp(null, t.pkg);
+            return;
+        }
+        int tab = i.getIntExtra("open_tab", -1);
+        if (tab >= 0 && tab < 3) {
+            i.removeExtra("open_tab");
+            if (!stack.isEmpty()) closeAll();
+            selectTab(tab);
+        }
+        String p = i.getStringExtra("open_pkg");
+        if (p != null) {
+            i.removeExtra("open_pkg");
+            Screen t = top();
+            if (!(t instanceof DetailScreen && ((DetailScreen) t).pkg.equals(p))) openApp(null, p);
+        }
+    }
+
+    @Override protected void onStart() { super.onStart(); App.visibleActivities++; }
+    @Override protected void onStop() { super.onStop(); App.visibleActivities--; }
+
+    @Override protected void onResume() {
+        super.onResume();
+        Screen t = top();
+        if (t != null && cur >= 0) t.onShow();
+    }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (Prefs.theme() == 0 && T.isDark(this) != darkAtCreate) { recreate(); return; }
+        for (Screen s : new ArrayList<>(stack)) s.onResize();
+        if (cur >= 0 && tabs[cur] != null) tabs[cur].onResize();
+    }
+
+    @Override protected void onDestroy() {
+        if (Updates.listener != null) Updates.listener = null;
+        for (Screen s : stack) s.onDestroy();
+        for (Screen s : tabs) if (s != null) s.onDestroy();
+        super.onDestroy();
+    }
+
+    // ---- разрешение «Установка из неизвестных источников» ----
+
+    static boolean canInstall(Context c) {
+        return Build.VERSION.SDK_INT < 26 || c.getPackageManager().canRequestPackageInstalls();
+    }
+
+    static void askInstallPermission(final Activity a) {
+        new AlertDialog.Builder(a)
+                .setTitle("Нужно разрешение")
+                .setMessage("Чтобы устанавливать приложения, разрешите Витрине установку из этого источника. "
+                        + "Затем вернитесь и повторите.")
+                .setPositiveButton("Открыть настройки", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + a.getPackageName())));
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+}

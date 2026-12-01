@@ -1,0 +1,7 @@
+.jks
+*.jks
+*.p12
+*.pass
+*SIGNING_INFO*
+keystore.properties
+build/

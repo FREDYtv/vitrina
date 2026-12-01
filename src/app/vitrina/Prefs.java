@@ -1,0 +1,126 @@
+package app.vitrina;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+
+public class Prefs {
+    static SharedPreferences sp;
+    static void init(Context c) { sp = c.getSharedPreferences("vitrina", Context.MODE_PRIVATE); }
+
+    // 0 = как в системе, 1 = светлая, 2 = тёмная
+    static int theme() { return sp.getInt("theme", 0); }
+    static void setTheme(int v) { sp.edit().putInt("theme", v).apply(); }
+
+    static int accent() { return sp.getInt("accent", 0); }
+    static void setAccent(int v) { sp.edit().putInt("accent", v).apply(); }
+
+    static boolean autoInstall() { return sp.getBoolean("auto", true); }
+    static void setAutoInstall(boolean v) { sp.edit().putBoolean("auto", v).apply(); }
+
+    static boolean saveHistory() { return sp.getBoolean("hist_on", true); }
+    static void setSaveHistory(boolean v) { sp.edit().putBoolean("hist_on", v).apply(); }
+
+    static boolean tv() { return sp.getBoolean("tv", false); }
+    static void setTv(boolean v) { sp.edit().putBoolean("tv", v).apply(); }
+
+    /** 0 — сессия PackageInstaller, 1 — системный установщик через Intent. */
+    static int installerMode() { return sp.getInt("installer", 0); }
+    static void setInstallerMode(int v) { sp.edit().putInt("installer", v).apply(); }
+
+    /** Маска источников для проверки обновлений: 1 — магазины, 2 — вручную, 4 — прочие. */
+    static int updSources() {
+        if (!sp.contains("upd_src")) return sp.getBoolean("upd_all", false) ? 7 : 1;
+        int m = sp.getInt("upd_src", 1) & 7;
+        return m == 0 ? 1 : m;
+    }
+    static void setUpdSources(int m) { sp.edit().putInt("upd_src", m == 0 ? 1 : m).apply(); }
+
+    static boolean updatesAllSources() { return sp.getBoolean("upd_all", false); }
+    static void setUpdatesAllSources(boolean v) { sp.edit().putBoolean("upd_all", v).apply(); }
+
+    static boolean amoled() { return sp.getBoolean("amoled", false); }
+    static void setAmoled(boolean v) { sp.edit().putBoolean("amoled", v).apply(); }
+
+    static boolean wifiOnly() { return sp.getBoolean("wifi_only", false); }
+    static void setWifiOnly(boolean v) { sp.edit().putBoolean("wifi_only", v).apply(); }
+
+    static boolean checkOnStart() { return sp.getBoolean("check_start", true); }
+    static void setCheckOnStart(boolean v) { sp.edit().putBoolean("check_start", v).apply(); }
+
+    static String lastSeenVersion() { return sp.getString("seen_ver", ""); }
+    static void setLastSeenVersion(String v) { sp.edit().putString("seen_ver", v).apply(); }
+
+    /** Сбрасывает настройки внешнего вида, загрузки и каталога. История поиска и сетевая сессия не затрагиваются. */
+    static void resetSettings() {
+        sp.edit().remove("theme").remove("accent").remove("amoled").remove("auto").remove("wifi_only")
+                .remove("tv").remove("upd_all").remove("upd_src").remove("installer").remove("bg_hours").remove("img_mb").remove("show_recent").remove("show_favs").remove("two_rows").remove("check_start").remove("hist_on").apply();
+    }
+
+    /** Период фоновой проверки обновлений в часах; 0 — выключено. */
+    static int bgHours() { return sp.getInt("bg_hours", 12); }
+    static void setBgHours(int h) { sp.edit().putInt("bg_hours", h).apply(); }
+
+    static String notified() { return sp.getString("notified", ""); }
+    static void setNotified(String s) { sp.edit().putString("notified", s).apply(); }
+
+    private static java.util.Set<String> ignoredSet() {
+        java.util.Set<String> s = new java.util.HashSet<>();
+        for (String x : sp.getString("ignored", "").split(",")) if (!x.isEmpty()) s.add(x);
+        return s;
+    }
+    static boolean isIgnored(String pkg, long code) { return ignoredSet().contains(pkg + ":" + code); }
+    static void ignore(String pkg, long code) {
+        java.util.Set<String> s = ignoredSet();
+        s.add(pkg + ":" + code);
+        sp.edit().putString("ignored", android.text.TextUtils.join(",", s)).apply();
+    }
+    static void clearIgnored() { sp.edit().remove("ignored").apply(); }
+
+    /** Лимит дискового кэша картинок, МБ. */
+    static int imgCacheMb() { return sp.getInt("img_mb", 50); }
+    static void setImgCacheMb(int v) { sp.edit().putInt("img_mb", v).apply(); }
+
+    static boolean showRecent() { return sp.getBoolean("show_recent", true); }
+    static void setShowRecent(boolean v) { sp.edit().putBoolean("show_recent", v).apply(); }
+    static boolean showFavs() { return sp.getBoolean("show_favs", true); }
+    static void setShowFavs(boolean v) { sp.edit().putBoolean("show_favs", v).apply(); }
+    static boolean twoRows() { return sp.getBoolean("two_rows", true); }
+    static void setTwoRows(boolean v) { sp.edit().putBoolean("two_rows", v).apply(); }
+
+    static int lastTab() { return sp.getInt("tab", 0); }
+    static void setLastTab(int v) { sp.edit().putInt("tab", v).apply(); }
+
+    static List<String> history() {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(sp.getString("hist", "[]"));
+            for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private static void saveList(List<String> l) {
+        sp.edit().putString("hist", new JSONArray(l).toString()).apply();
+    }
+
+    static void addHistory(String q) {
+        q = q.trim();
+        if (q.isEmpty() || !saveHistory()) return;
+        List<String> l = history();
+        for (int i = l.size() - 1; i >= 0; i--) if (l.get(i).equalsIgnoreCase(q)) l.remove(i);
+        l.add(0, q);
+        while (l.size() > 30) l.remove(l.size() - 1);
+        saveList(l);
+    }
+
+    static void removeHistory(String q) {
+        List<String> l = history();
+        l.remove(q);
+        saveList(l);
+    }
+
+    static void clearHistory() { saveList(new ArrayList<String>()); }
+}

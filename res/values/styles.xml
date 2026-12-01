@@ -1,0 +1,15 @@
+<resources>
+    <color name="ic_bg">#FF4C5BD4</color>
+    <style name="Light" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFF6F7FB</item>
+        <item name="android:colorBackground">#FFF6F7FB</item>
+        <item name="android:statusBarColor">#FFF6F7FB</item>
+        <item name="android:navigationBarColor">#FFFFFFFF</item>
+    </style>
+    <style name="Dark" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF1A1C22</item>
+        <item name="android:colorBackground">#FF1A1C22</item>
+        <item name="android:statusBarColor">#FF1A1C22</item>
+        <item name="android:navigationBarColor">#FF262A32</item>
+    </style>
+</resources>

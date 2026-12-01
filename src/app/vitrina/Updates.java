@@ -1,0 +1,193 @@
+package app.vitrina;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.os.Build;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Пакетная сверка установленных приложений с каталогом RuStore: 2 запроса на каждые 100 приложений. */
+public class Updates {
+    static class Item {
+        Models.Info info;
+        long installed;
+        String installedName = "";
+    }
+
+    private static class Inst {
+        String pkg, name, verName, source;
+        long code;
+    }
+
+    /** Источники установки, чьи приложения проверяем по умолчанию (подпись у них совпадает с каталогом). */
+    private static final Set<String> MANUAL_INSTALLERS = new HashSet<>(Arrays.asList(
+            "com.google.android.packageinstaller", "com.android.packageinstaller", "com.miui.packageinstaller",
+            "com.samsung.android.packageinstaller"));
+
+    /** 1 — магазины (RuStore, OpenStore, Витрина), 2 — установлено вручную, 4 — неизвестно и прочее. */
+    private static int groupOf(String src) {
+        if (src.equals("ru.vk.store") || src.equals("app.vitrina") || src.startsWith("dev.mi6e4ka.openstore")) return 1;
+        if (MANUAL_INSTALLERS.contains(src)) return 2;
+        return 4;
+    }
+
+    static final List<Item> updates = new ArrayList<>();
+    static final List<Item> current = new ArrayList<>();
+    static final List<Item> skipped = new ArrayList<>();
+    static volatile boolean scanning;
+    static int total, done, found;
+    static long lastScan;
+    static String error;
+    static Runnable listener;
+    private static final List<Runnable> doneCallbacks = new ArrayList<>();
+
+    private static void ping() {
+        App.main.post(new Runnable() { @Override public void run() { if (listener != null) listener.run(); } });
+    }
+
+    static void scanIfStale(Context c) {
+        if (!scanning && System.currentTimeMillis() - lastScan > 15 * 60 * 1000L) scan(c);
+    }
+
+    /** Запускает проверку (или присоединяется к уже идущей) и вызывает колбэк по её окончании в главном потоке. */
+    static void scanThen(Context c, Runnable done) {
+        doneCallbacks.add(done);
+        scan(c);
+    }
+
+    static synchronized void scan(Context ignored) {
+        if (scanning) return;
+        scanning = true;
+        total = 0; done = 0; found = 0; error = null;
+        final Context c = App.inst;
+        App.io.execute(new Runnable() {
+            @Override public void run() {
+                List<Inst> apps = installed(c);
+                total = apps.size();
+                ping();
+                final List<Item> newUpdates = new ArrayList<>(), newCurrent = new ArrayList<>(), newSkipped = new ArrayList<>();
+                Throwable lastError = null;
+                int okChunks = 0;
+                for (int from = 0; from < apps.size(); from += 100) {
+                    List<Inst> chunk = apps.subList(from, Math.min(apps.size(), from + 100));
+                    List<String> pk = new ArrayList<>();
+                    List<Long> vc = new ArrayList<>();
+                    Map<String, Inst> byPkg = new HashMap<>();
+                    for (Inst a : chunk) { pk.add(a.pkg); vc.add(a.code); byPkg.put(a.pkg, a); }
+
+                    Map<String, Models.Short> updated = new HashMap<>(), details = new HashMap<>();
+                    boolean ok = false;
+                    try {
+                        for (Models.Short s : Api.newApps(pk, vc)) updated.put(s.pkg, s);
+                        ok = true;
+                    } catch (Throwable t) { lastError = t; }
+                    try {
+                        for (Models.Short s : Api.storeApps(pk)) details.put(s.pkg, s);
+                        ok = true;
+                    } catch (Throwable t) { if (lastError == null) lastError = t; }
+                    if (ok) okChunks++;
+
+                    for (Inst a : chunk) {
+                        Models.Short up = updated.get(a.pkg), det = details.get(a.pkg);
+                        Models.Short src = up != null ? up : det;
+                        if (src == null) continue;
+                        Item it = new Item();
+                        it.installed = a.code;
+                        it.installedName = a.verName;
+                        Models.Info i = new Models.Info();
+                        i.pkg = a.pkg;
+                        i.appId = src.appId != 0 ? src.appId : (det != null ? det.appId : 0);
+                        i.name = det != null && !det.name.isEmpty() ? det.name : (src.name.isEmpty() ? a.name : src.name);
+                        i.icon = det != null ? det.icon : "";
+                        i.versionCode = src.versionCode;
+                        it.info = i;
+                        if (up != null && (up.versionCode == 0 || up.versionCode > a.code)) {
+                            if (Prefs.isIgnored(a.pkg, src.versionCode)) newSkipped.add(it); else newUpdates.add(it);
+                        }
+                        else if (det != null) newCurrent.add(it);
+                    }
+                    done += chunk.size();
+                    found = newUpdates.size();
+                    ping();
+                }
+                Comparator<Item> byName = new Comparator<Item>() {
+                    @Override public int compare(Item a, Item b) { return a.info.name.compareToIgnoreCase(b.info.name); }
+                };
+                Collections.sort(newUpdates, byName);
+                Collections.sort(newCurrent, byName);
+                final String err = (!apps.isEmpty() && okChunks == 0 && lastError != null) ? Http.friendly(lastError) : null;
+                App.main.post(new Runnable() {
+                    @Override public void run() {
+                        updates.clear(); updates.addAll(newUpdates);
+                        current.clear(); current.addAll(newCurrent);
+                        skipped.clear(); skipped.addAll(newSkipped);
+                        error = err;
+                        lastScan = System.currentTimeMillis();
+                        scanning = false;
+                        if (listener != null) listener.run();
+                        List<Runnable> cbs = new ArrayList<>(doneCallbacks);
+                        doneCallbacks.clear();
+                        for (Runnable r : cbs) r.run();
+                    }
+                });
+            }
+        });
+    }
+
+    private static List<Inst> installed(Context c) {
+        PackageManager pm = c.getPackageManager();
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        Set<String> seen = new HashSet<>();
+        List<Inst> out = new ArrayList<>();
+        int mask = Prefs.updSources();
+        for (ResolveInfo ri : pm.queryIntentActivities(i, 0)) {
+            ApplicationInfo ai = ri.activityInfo.applicationInfo;
+            boolean system = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0 && (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0;
+            if (system || ai.packageName.equals(c.getPackageName()) || !seen.add(ai.packageName)) continue;
+            String src = source(pm, ai.packageName);
+            if ((groupOf(src) & mask) == 0) continue;
+            try {
+                PackageInfo pi = pm.getPackageInfo(ai.packageName, 0);
+                Inst a = new Inst();
+                a.pkg = ai.packageName;
+                a.name = String.valueOf(pm.getApplicationLabel(ai));
+                a.verName = pi.versionName == null ? "" : pi.versionName;
+                a.code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+                a.source = src;
+                out.add(a);
+            } catch (Exception ignored) { }
+        }
+        return out;
+    }
+
+    private static String source(PackageManager pm, String pkg) {
+        String s = null;
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.content.pm.InstallSourceInfo i = pm.getInstallSourceInfo(pkg);
+                String init = i.getInitiatingPackageName();
+                // Установка через системный установщик, начатая из магазина, всё равно «магазинная»
+                if (init != null && groupOf(init) == 1) return init;
+                s = i.getInstallingPackageName();
+            } else {
+                s = pm.getInstallerPackageName(pkg);
+            }
+        } catch (Exception ignored) { }
+        return s == null ? "null" : s;
+    }
+
+    static void removeUpdated(String pkg) {
+        for (int i = updates.size() - 1; i >= 0; i--) if (updates.get(i).info.pkg.equals(pkg)) updates.remove(i);
+    }
+}

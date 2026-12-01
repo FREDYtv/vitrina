@@ -1,0 +1,151 @@
+package app.vitrina;
+
+import android.content.Context;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.util.List;
+
+public class HomeScreen extends Screen {
+    private static final String[][] SHELVES = {
+            {"Мессенджеры", "мессенджер"}, {"Банки и финансы", "банк"}, {"Видео и ТВ", "видео"},
+            {"Игры", "игра"}, {"Музыка", "музыка"}, {"Браузеры", "браузер"}, {"Карты и навигация", "карты"}};
+    private static final String[][] CATS = {
+            {"Мессенджеры", "мессенджер"}, {"Соцсети", "социальная сеть"}, {"Банки", "банк"}, {"Игры", "игры"},
+            {"Видео", "видео"}, {"Музыка", "музыка"}, {"Карты", "карты"}, {"Браузеры", "браузер"},
+            {"Покупки", "магазин"}, {"Образование", "обучение"}, {"Здоровье", "здоровье"}, {"Такси", "такси"}};
+
+    @Override int maxWidthDp() { return 1000; }
+
+    private LinearLayout histBox, favBox, recentBox;
+    private boolean alive = true;
+
+    @Override View build(final Context c) {
+        ScrollView sv = new ScrollView(c);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout col = UI.col(c);
+        col.setPadding(0, UI.dp(8), 0, UI.dp(24));
+        sv.addView(col);
+
+        TextView title = UI.tv(c, "Витрина", 30, T.text, 2);
+        col.addView(title, UI.lp(UI.WRAP, UI.WRAP, 20, 12, 20, 0));
+        col.addView(UI.tv(c, "Каталог RuStore · без рекламы и трекеров", 13.5f, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 20, 2, 20, 14));
+
+        LinearLayout pill = UI.row(c);
+        pill.setPadding(UI.dp(16), 0, UI.dp(16), 0);
+        UI.pressStroke(pill, T.surface, T.outline, 14);
+        pill.addView(UI.icon(c, Icons.SEARCH, T.text2, 22));
+        pill.addView(UI.tv(c, "Поиск приложений", 16, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 12, 0, 0, 0));
+        pill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { host.openSearch(""); }
+        });
+        col.addView(pill, UI.lp(UI.MATCH, 52, 16, 0, 16, 0));
+
+        histBox = UI.col(c);
+        col.addView(histBox);
+        favBox = UI.col(c);
+        col.addView(favBox);
+        recentBox = UI.col(c);
+        col.addView(recentBox);
+
+        col.addView(Comp.sectionTitle(c, "Категории", null, null));
+        HorizontalScrollView hs = new HorizontalScrollView(c);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = UI.row(c);
+        chips.setPadding(UI.dp(16), 0, UI.dp(16), 0);
+        for (final String[] cat : CATS) {
+            chips.addView(UI.chip(c, cat[0], false, new View.OnClickListener() {
+                @Override public void onClick(View v) { host.openSearch(cat[1]); }
+            }), UI.lp(UI.WRAP, 38, 0, 0, 8, 0));
+        }
+        hs.addView(chips);
+        col.addView(hs);
+
+        for (final String[] sh : SHELVES) {
+            col.addView(Comp.sectionTitle(c, sh[0], "Все", new Runnable() {
+                @Override public void run() { host.openSearch(sh[1]); }
+            }));
+            final FrameLayout slot = new FrameLayout(c);
+            final StateView st = new StateView(c);
+            slot.addView(st, new FrameLayout.LayoutParams(-1, UI.dp(130)));
+            col.addView(slot);
+            load(c, sh[1], slot, st);
+        }
+        return sv;
+    }
+
+    private void load(final Context c, final String query, final FrameLayout slot, final StateView st) {
+        st.loading();
+        App.io.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    final Models.Page<Models.Brief> p = Api.search(query, 0, 12);
+                    App.main.post(new Runnable() {
+                        @Override public void run() {
+                            if (!alive) return;
+                            slot.removeAllViews();
+                            if (p.items.isEmpty()) { slot.setVisibility(View.GONE); return; }
+                            slot.addView(Comp.shelfRow(c, p.items, host));
+                        }
+                    });
+                } catch (final Throwable t) {
+                    App.main.post(new Runnable() {
+                        @Override public void run() {
+                            if (!alive) return;
+                            st.error(Http.friendly(t), new Runnable() {
+                                @Override public void run() { load(c, query, slot, st); }
+                            });
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private void renderHistory() {
+        histBox.removeAllViews();
+        List<String> h = Prefs.history();
+        if (h.isEmpty()) return;
+        histBox.addView(Comp.sectionTitle(ctx, "Недавние запросы", "Очистить", new Runnable() {
+            @Override public void run() { Prefs.clearHistory(); renderHistory(); }
+        }));
+        HorizontalScrollView hs = new HorizontalScrollView(ctx);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = UI.row(ctx);
+        chips.setPadding(UI.dp(16), 0, UI.dp(16), 0);
+        for (int i = 0; i < Math.min(10, h.size()); i++) {
+            final String q = h.get(i);
+            chips.addView(UI.chip(ctx, q, false, new View.OnClickListener() {
+                @Override public void onClick(View v) { host.openSearch(q); }
+            }), UI.lp(UI.WRAP, 38, 0, 0, 8, 0));
+        }
+        hs.addView(chips);
+        histBox.addView(hs);
+    }
+
+    private void renderFavs() {
+        favBox.removeAllViews();
+        if (!Prefs.showFavs()) return;
+        List<Models.Brief> l = Favs.list();
+        if (l.isEmpty()) return;
+        favBox.addView(Comp.sectionTitle(ctx, "Избранное", null, null));
+        favBox.addView(Comp.shelfRow(ctx, l, host));
+    }
+
+    private void renderRecent() {
+        recentBox.removeAllViews();
+        if (!Prefs.showRecent()) return;
+        List<Models.Brief> l = Recent.list();
+        if (l.isEmpty()) return;
+        recentBox.addView(Comp.sectionTitle(ctx, "Недавно смотрели", "Очистить", new Runnable() {
+            @Override public void run() { Recent.clear(); renderRecent(); }
+        }));
+        recentBox.addView(Comp.shelfRow(ctx, l, host));
+    }
+
+    @Override void onShow() { renderHistory(); renderFavs(); renderRecent(); }
+    @Override void onDestroy() { alive = false; }
+}
