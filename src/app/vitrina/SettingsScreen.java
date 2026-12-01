@@ -123,13 +123,9 @@ public class SettingsScreen extends Screen {
                 ctx.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName()));
             }
         });
-        Cards.row(c, dl, Icons.TRASH, "Файлы загрузок", "Скачанные, но не установленные пакеты",
+        Cards.row(c, dl, Icons.LIST, "Файлы загрузок", "Скачанные APK: установить, отправить или удалить",
                 Cards.value(c, Util.size(Util.dirSize(packagesDir()))), new Runnable() {
-                    @Override public void run() {
-                        confirm("Удалить файлы загрузок?", "Скачанные, но не установленные приложения придётся загрузить заново.", "Удалить", new Runnable() {
-                            @Override public void run() { Installer.deleteRec(packagesDir()); host.toast("Файлы удалены"); render(); }
-                        });
-                    }
+                    @Override public void run() { host.push(new DownloadsScreen()); }
                 });
         box.addView(dl);
 

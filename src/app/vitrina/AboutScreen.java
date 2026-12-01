@@ -1,7 +1,11 @@
 package app.vitrina;
 
+import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
+import java.io.File;
+import java.util.Collections;
 import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
@@ -11,9 +15,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-public class AboutScreen extends Screen {
-    /** SHA-256 сертификата релизного ключа проекта (см. docs/SIGNING.md). При смене ключа в форке замените. */
-    private static final String RELEASE_SHA256 = "0CE7595569FB6BE393671C894570658AE18EE9C2DF5E914E73B7374C36308435";
+public class AboutScreen extends Screen implements Installs.Listener {
+    private TextView updSub;          // строка-подпись у «Проверить обновление Витрины»
+    private boolean updBusy, alive = true;
 
     @Override View build(final Context c) {
         LinearLayout root = UI.col(c);
@@ -115,12 +119,17 @@ public class AboutScreen extends Screen {
         // --- ссылки ---
         col.addView(Cards.group(c, "Ещё"));
         LinearLayout more = Cards.card(c);
+        View updRow = Cards.row(c, more, Icons.UPDATE, "Проверить обновление Витрины",
+                "Версия " + Util.installedVersionName(c, c.getPackageName()) + ". Нажмите, чтобы проверить релизы на GitHub",
+                Cards.chevron(c), new Runnable() { @Override public void run() { checkUpdate(); } });
+        // строка: [значок][колонка: заголовок, подпись][шеврон] — подпись нужна, чтобы показывать ход проверки и загрузки
+        updSub = (TextView) ((LinearLayout) ((LinearLayout) updRow).getChildAt(1)).getChildAt(1);
         Cards.row(c, more, Icons.LIST, "Список изменений", "Что появилось в каждой версии", Cards.chevron(c), new Runnable() {
             @Override public void run() { host.push(new ChangelogScreen()); }
         });
         final String sig = Util.signatureSha256(c);
         if (!sig.isEmpty()) {
-            boolean official = sig.replace(":", "").equalsIgnoreCase(RELEASE_SHA256);
+            boolean official = UpdateMath.sameFingerprint(sig, SelfUpdate.RELEASE_SHA256);
             Cards.row(c, more, Icons.SHIELD, "Подпись приложения",
                     "SHA-256 ключа, которым подписан этот APK. Нажмите, чтобы скопировать.\n" + sig
                             + (official ? "\nСовпадает с релизным ключом проекта."
@@ -137,6 +146,100 @@ public class AboutScreen extends Screen {
         }
         col.addView(more);
         return root;
+    }
+
+    // ---------- обновление Витрины через GitHub ----------
+
+    @Override void onShow() { Installs.add(this); }
+    @Override void onHide() { Installs.remove(this); }
+    @Override void onDestroy() { alive = false; Installs.remove(this); }
+
+    /** Результат установки самой Витрины (отказ, отмена диалога): показываем в подписи строки. */
+    @Override public void onChange(String pkg, Installs.St st) {
+        if (!alive || !pkg.equals(ctx.getPackageName())) return;
+        if (st.kind == Installs.FAILED) { updBusy = false; setUpd("Не удалось установить: " + st.msg); }
+        else if (st.kind == Installs.READY) { updBusy = false; setUpd("Установка отменена. Нажмите, чтобы проверить обновление ещё раз"); }
+        else if (st.kind == Installs.INSTALLING && !st.msg.isEmpty()) setUpd(st.msg);
+    }
+
+    private void setUpd(String s) { if (updSub != null) updSub.setText(s); }
+
+    private void post(Runnable r) { App.main.post(new Runnable() { @Override public void run() { if (alive) r.run(); } }); }
+
+    private void checkUpdate() {
+        if (updBusy) return;
+        updBusy = true;
+        setUpd("Проверка…");
+        final Context app = ctx.getApplicationContext();
+        App.io.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    final SelfUpdate.Release r = SelfUpdate.latest(app);
+                    post(new Runnable() { @Override public void run() { updBusy = false; onLatest(r); } });
+                } catch (final Throwable t) {
+                    post(new Runnable() { @Override public void run() { updBusy = false; setUpd("Не удалось проверить: " + Http.friendly(t)); } });
+                }
+            }
+        });
+    }
+
+    private void onLatest(final SelfUpdate.Release r) {
+        String cur = Util.installedVersionName(ctx, ctx.getPackageName());
+        if (!UpdateMath.isNewer(r.tag, cur)) {
+            setUpd("Установлена последняя версия " + cur + " (на GitHub: " + r.tag + ")");
+            return;
+        }
+        setUpd("Доступна версия " + r.tag + " (установлена " + cur + ")");
+        boolean official = UpdateMath.sameFingerprint(Util.signatureSha256(ctx), SelfUpdate.RELEASE_SHA256);
+        StringBuilder msg = new StringBuilder();
+        if (!r.notes.isEmpty()) msg.append(r.notes).append("\n\n");
+        msg.append("Файл: ").append(r.file.isEmpty() ? "нет APK в релизе" : r.file);
+        if (r.size > 0) msg.append(" · ").append(Util.size(r.size));
+        msg.append("\nИсточник: github.com/").append(SelfUpdate.REPO);
+        msg.append("\nПеред установкой Витрина сверит контрольную сумму и подпись файла.");
+        AlertDialog.Builder b = new AlertDialog.Builder(ctx).setTitle("Доступна версия " + r.tag).setNegativeButton("Позже", null);
+        if (r.url.isEmpty()) {
+            b.setMessage(msg.toString()).show();
+        } else if (!official) {
+            // установленная сборка подписана другим ключом: Android не даст поставить релиз поверх, обновлять через GitHub бессмысленно
+            b.setMessage(msg + "\n\nЭта сборка подписана не релизным ключом проекта (отладочная или сторонняя), поэтому релиз поверх неё не встанет. "
+                    + "Удалите эту версию и установите релиз вручную со страницы GitHub.").show();
+        } else {
+            b.setMessage(msg.toString()).setPositiveButton("Скачать и установить", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) { download(r); }
+            }).show();
+        }
+    }
+
+    private void download(final SelfUpdate.Release r) {
+        if (!MainActivity.canInstall(ctx)) {
+            MainActivity.askInstallPermission(host.activity());
+            setUpd("Нужно разрешение на установку. Разрешите его и повторите");
+            return;
+        }
+        updBusy = true;
+        setUpd("Загрузка…");
+        final Context app = ctx.getApplicationContext();
+        App.io.execute(new Runnable() {
+            private int lastPct = -1;
+            @Override public void run() {
+                try {
+                    File apk = SelfUpdate.download(app, r, new SelfUpdate.Progress() {
+                        @Override public void on(long done, long total) {
+                            final int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : -1;
+                            if (pct == lastPct) return;
+                            lastPct = pct;
+                            post(new Runnable() { @Override public void run() { setUpd("Загрузка" + (pct >= 0 ? " " + pct + "%" : "…")); } });
+                        }
+                    });
+                    post(new Runnable() { @Override public void run() { setUpd("Файл проверен. Подтвердите установку в системном окне"); } });
+                    Installer.commit(app, app.getPackageName(), "Витрина", Collections.singletonList(apk));
+                    post(new Runnable() { @Override public void run() { updBusy = false; } });
+                } catch (final Throwable t) {
+                    post(new Runnable() { @Override public void run() { updBusy = false; setUpd("Не удалось обновить: " + Http.friendly(t)); } });
+                }
+            }
+        });
     }
 
     private Runnable link(final String url) {

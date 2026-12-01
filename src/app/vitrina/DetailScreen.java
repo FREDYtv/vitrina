@@ -424,14 +424,33 @@ public class DetailScreen extends Screen implements Installs.Listener {
         renderCore();
         Installs.St st = Installs.get(pkg);
         boolean supported = info.minSdk <= 0 || info.minSdk <= Build.VERSION.SDK_INT;
-        if (!st.busy() && supported && Build.VERSION.SDK_INT >= 29) {
-            TextView save = UI.tv(ctx, "Скачать APK в «Загрузки»", 14, T.accent, 1);
-            save.setPadding(UI.dp(4), UI.dp(12), UI.dp(4), UI.dp(8));
-            save.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { DownloadService.save(ctx, info); }
-            });
-            actionBox.addView(save);
+        if (st.kind == Installs.SAVED) {
+            // файл уже сохранён: повторно предлагать «Скачать» бессмысленно, вместо этого — перейти к нему
+            actionBox.addView(actionLink("Открыть «Загрузки»", new Runnable() {
+                @Override public void run() {
+                    try {
+                        ctx.startActivity(new android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Throwable t) { host.toast("Не удалось открыть «Загрузки»"); }
+                }
+            }));
+        } else if (st.kind == Installs.READY) {
+            // файл уже скачан в кэш Витрины: показываем, где он лежит
+            actionBox.addView(actionLink("Файлы загрузок", new Runnable() {
+                @Override public void run() { host.push(new DownloadsScreen()); }
+            }));
+        } else if (!st.busy() && supported && Build.VERSION.SDK_INT >= 29) {
+            actionBox.addView(actionLink("Скачать APK в «Загрузки»", new Runnable() {
+                @Override public void run() { DownloadService.save(ctx, info); }
+            }));
         }
+    }
+
+    private TextView actionLink(String text, final Runnable click) {
+        TextView t = UI.tv(ctx, text, 14, T.accent, 1);
+        t.setPadding(UI.dp(4), UI.dp(12), UI.dp(4), UI.dp(8));
+        t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { click.run(); } });
+        return t;
     }
 
     private void renderCore() {

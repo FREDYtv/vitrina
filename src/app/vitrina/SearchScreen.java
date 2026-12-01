@@ -9,7 +9,6 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -30,8 +29,7 @@ public class SearchScreen extends Screen {
     private final List<Models.Brief> loaded = new ArrayList<>();
     private boolean fRating, fNew, fInst, fSort;
     private int shown, autoPages;
-    private HorizontalScrollView filterBar;
-    private LinearLayout filterRow;
+    private LinearLayout filterBar;
     private int page, reqId;
     private String query = "";
     private Runnable debounce;
@@ -75,12 +73,10 @@ public class SearchScreen extends Screen {
         ((LinearLayout.LayoutParams) field.getLayoutParams()).weight = 1;
         root.addView(bar);
 
-        filterBar = new HorizontalScrollView(c);
-        filterBar.setHorizontalScrollBarEnabled(false);
+        // фильтры без прокрутки: на телефоне сетка 2×2, на широких экранах — одна строка
+        filterBar = UI.col(c);
+        filterBar.setPadding(UI.dp(16), UI.dp(2), UI.dp(16), UI.dp(6));
         filterBar.setVisibility(View.GONE);
-        filterRow = UI.row(c);
-        filterRow.setPadding(UI.dp(16), UI.dp(2), UI.dp(16), UI.dp(8));
-        filterBar.addView(filterRow);
         root.addView(filterBar, new LinearLayout.LayoutParams(-1, -2));
 
         FrameLayout body = new FrameLayout(c);
@@ -336,23 +332,38 @@ public class SearchScreen extends Screen {
     }
 
     private void paintFilters() {
-        filterRow.removeAllViews();
-        addFilter("Рейтинг 4+", fRating, new Runnable() { @Override public void run() { fRating = !fRating; } });
-        addFilter("Не установлены", fNew, new Runnable() { @Override public void run() { fNew = !fNew; if (fNew) fInst = false; } });
-        addFilter("Установлены", fInst, new Runnable() { @Override public void run() { fInst = !fInst; if (fInst) fNew = false; } });
-        addFilter("По рейтингу", fSort, new Runnable() { @Override public void run() { fSort = !fSort; } });
+        filterBar.removeAllViews();
+        int perRow = ctx.getResources().getConfiguration().screenWidthDp >= 600 ? 4 : 2;
+        LinearLayout[] rows = new LinearLayout[4 / perRow];
+        for (int i = 0; i < rows.length; i++) {
+            rows[i] = UI.row(ctx);
+            filterBar.addView(rows[i], UI.lp(UI.MATCH, 40, 0, 0, 0, i == rows.length - 1 ? 0 : 8));
+        }
+        addFilter(rows[0], "Рейтинг 4+", fRating, new Runnable() { @Override public void run() { fRating = !fRating; } });
+        addFilter(rows[0], "Не установлены", fNew, new Runnable() { @Override public void run() { fNew = !fNew; if (fNew) fInst = false; } });
+        addFilter(rows[rows.length > 1 ? 1 : 0], "Установлены", fInst, new Runnable() { @Override public void run() { fInst = !fInst; if (fInst) fNew = false; } });
+        addFilter(rows[rows.length > 1 ? 1 : 0], "По рейтингу", fSort, new Runnable() { @Override public void run() { fSort = !fSort; } });
     }
 
-    private void addFilter(String label, boolean on, final Runnable toggle) {
-        filterRow.addView(UI.chip(ctx, label, on, new View.OnClickListener() {
+    /** Кнопка фильтра: ячейки в строке равной ширины, текст в одну строку. */
+    private void addFilter(LinearLayout row, String label, boolean on, final Runnable toggle) {
+        TextView chip = UI.chip(ctx, label, on, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 toggle.run();
                 paintFilters();
                 autoPages = 0;
                 rebuild();
             }
-        }), UI.lp(UI.WRAP, 36, 0, 0, 8, 0));
+        });
+        chip.setSingleLine(true);
+        chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        chip.setPadding(UI.dp(8), 0, UI.dp(8), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
+        if (row.getChildCount() > 0) lp.leftMargin = UI.dp(8);
+        row.addView(chip, lp);
     }
+
+    @Override void onResize() { if (filterBar.getVisibility() == View.VISIBLE) paintFilters(); }
 
     private void rebuild() {
         list.removeAllViews();
