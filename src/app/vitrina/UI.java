@@ -113,6 +113,7 @@ public class UI {
         switch (type) {
             case Icons.BACK: return "Назад";
             case Icons.CLOSE: return "Закрыть";
+            case Icons.HOME: return "На главную";
             case Icons.SEARCH: return "Поиск";
             case Icons.REFRESH: return "Обновить";
             case Icons.SHARE: return "Поделиться";

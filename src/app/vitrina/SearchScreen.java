@@ -41,9 +41,10 @@ public class SearchScreen extends Screen {
 
         LinearLayout bar = UI.row(c);
         bar.setPadding(UI.dp(4), UI.dp(4), UI.dp(12), UI.dp(4));
-        bar.addView(UI.iconBtn(c, Icons.BACK, T.text, new View.OnClickListener() {
+        View backBtn = UI.iconBtn(c, Icons.BACK, T.text, new View.OnClickListener() {
             @Override public void onClick(View v) { Util.hideKeyboard(v); host.pop(); }
-        }));
+        });
+        bar.addView(backBtn);
         LinearLayout field = UI.row(c);
         field.setBackground(UI.shape(T.surface2, 14));
         field.setPadding(UI.dp(14), 0, UI.dp(4), 0);
@@ -71,6 +72,8 @@ public class SearchScreen extends Screen {
         field.addView(clearBtn);
         bar.addView(field, UI.lp(0, 48, 0, 0, 0, 0));
         ((LinearLayout.LayoutParams) field.getLayoutParams()).weight = 1;
+        View homeBtn = Comp.homeBtn(c, backBtn);
+        if (homeBtn != null) bar.addView(homeBtn);
         root.addView(bar);
 
         // фильтры без прокрутки: на телефоне сетка 2×2, на широких экранах — одна строка

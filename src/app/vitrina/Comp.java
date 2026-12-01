@@ -84,13 +84,33 @@ public class Comp {
         LinearLayout r = UI.row(c);
         r.setLayoutParams(new LinearLayout.LayoutParams(UI.MATCH, UI.dp(56)));
         r.setPadding(UI.dp(4), 0, UI.dp(4), 0);
-        r.addView(UI.iconBtn(c, Icons.BACK, T.text, new View.OnClickListener() {
+        View back = UI.iconBtn(c, Icons.BACK, T.text, new View.OnClickListener() {
             @Override public void onClick(View v) { onBack.run(); }
-        }));
+        });
+        r.addView(back);
         TextView t = UI.line(c, title, 19, T.text, 2);
         r.addView(t, UI.weight(UI.WRAP, 1));
         for (View v : right) r.addView(v);
+        View home = homeBtn(c, back);
+        if (home != null) r.addView(home);
         return r;
+    }
+
+    /**
+     * Кнопка «на главную»: появляется, когда поверх вкладок открыто две страницы и больше (например, цепочка похожих приложений).
+     * Долгое нажатие на стрелку «назад» делает то же самое. Если страниц меньше двух — возвращает null.
+     */
+    static View homeBtn(Context c, View back) {
+        if (!(c instanceof Host) || ((Host) c).depth() < 2) return null;
+        final Host h = (Host) c;
+        if (back != null) {
+            back.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) { h.home(); return true; }
+            });
+        }
+        return UI.iconBtn(c, Icons.HOME, T.text, new View.OnClickListener() {
+            @Override public void onClick(View v) { h.home(); }
+        });
     }
 
     static View kv(Context c, String k, String v) {

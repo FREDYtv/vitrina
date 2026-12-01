@@ -11,7 +11,7 @@ import android.graphics.drawable.Drawable;
 public class Icons {
     static final int BACK = 0, CLOSE = 1, SEARCH = 2, HISTORY = 3, STAR = 4, HOME = 5, UPDATE = 6,
             SETTINGS = 7, ARROW_UL = 8, SHARE = 9, CHEV_R = 10, CHEV_D = 11, CHECK = 12, REFRESH = 13,
-            INFO = 14, LIST = 15, BELL = 16, TRASH = 17, WIFI = 18, SHIELD = 19, CONTRAST = 20, TV = 21, MOON = 22, BOOKMARK = 23, BOOKMARK_FILLED = 24, HEART = 25;
+            INFO = 14, LIST = 15, BELL = 16, TRASH = 17, WIFI = 18, SHIELD = 19, CONTRAST = 20, TV = 21, MOON = 22, BOOKMARK = 23, BOOKMARK_FILLED = 24, HEART = 25, TELEGRAM = 26;
 
     static Drawable get(int type, int color) { return new Ic(type, color); }
 
@@ -94,6 +94,19 @@ public class Icons {
                 case CHEV_R: poly(c, 9, 6, 15, 12, 9, 18); break;
                 case CHEV_D: poly(c, 6, 9, 12, 15, 18, 9); break;
                 case CHECK: poly(c, 5, 12.5f, 10, 17.5f, 19, 7); break;
+                case TELEGRAM: {
+                    Path p = new Path();
+                    p.moveTo(21, 3.5f);
+                    p.lineTo(3, 10.6f);
+                    p.lineTo(8.6f, 12.8f);
+                    p.lineTo(10.8f, 19.6f);
+                    p.lineTo(14, 15.4f);
+                    p.lineTo(18.2f, 18.6f);
+                    p.close();
+                    c.drawPath(p, s);
+                    c.drawLine(8.6f, 12.8f, 21, 3.5f, s);
+                    break;
+                }
                 case HEART: {
                     Path p = new Path();
                     p.moveTo(12, 20);

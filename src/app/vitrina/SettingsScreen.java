@@ -17,6 +17,7 @@ import java.io.File;
 
 public class SettingsScreen extends Screen {
     private LinearLayout box;
+    private UpdateFlow upd;
 
     @Override View build(Context c) {
         ScrollView sv = new ScrollView(c);
@@ -24,11 +25,14 @@ public class SettingsScreen extends Screen {
         box = UI.col(c);
         box.setPadding(0, UI.dp(8), 0, UI.dp(32));
         sv.addView(box);
+        upd = new UpdateFlow(c, host);
+        upd.start();
         render();
         return sv;
     }
 
     @Override void onShow() { if (box != null) render(); }
+    @Override void onDestroy() { if (upd != null) upd.destroy(); }
 
     private File packagesDir() { return new File(ctx.getCacheDir(), "packages"); }
 
@@ -327,6 +331,10 @@ public class SettingsScreen extends Screen {
         Cards.row(c, about, Icons.INFO, "О Витрине", null, Cards.value(c, Util.installedVersionName(c, c.getPackageName())), new Runnable() {
             @Override public void run() { host.push(new AboutScreen()); }
         });
+        View updRow = Cards.row(c, about, Icons.UPDATE, "Проверить обновление Витрины", upd.status(), Cards.chevron(c),
+                new Runnable() { @Override public void run() { upd.check(); } });
+        // строка: [значок][колонка: заголовок, подпись][шеврон]; подпись показывает ход проверки и загрузки
+        upd.attach((android.widget.TextView) ((LinearLayout) ((LinearLayout) updRow).getChildAt(1)).getChildAt(1));
         Cards.row(c, about, Icons.LIST, "Список изменений", "Что появилось в каждой версии", Cards.chevron(c), new Runnable() {
             @Override public void run() { host.push(new ChangelogScreen()); }
         });
@@ -338,6 +346,28 @@ public class SettingsScreen extends Screen {
             }
         });
         box.addView(about);
+
+        // ---------- Связаться с разработчиком ----------
+        if (!Support.TG.isEmpty()) {
+            box.addView(Cards.group(c, "Связаться с разработчиком"));
+            LinearLayout contact = Cards.card(c);
+            Cards.row(c, contact, Icons.TELEGRAM, "Написать в Telegram", "@" + Support.TG + " · вопросы, ошибки и идеи", Cards.chevron(c), new Runnable() {
+                @Override public void run() { openTelegram(); }
+            });
+            Cards.row(c, contact, Icons.SHARE, "Скопировать ник", "@" + Support.TG, null, new Runnable() {
+                @Override public void run() { Util.copy(ctx, "Telegram разработчика", "@" + Support.TG); host.toast("Скопировано: @" + Support.TG); }
+            });
+            box.addView(contact);
+        }
+    }
+
+    private void openTelegram() {
+        try {
+            ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?domain=" + Support.TG)));
+        } catch (Throwable t) {
+            try { ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/" + Support.TG))); }
+            catch (Throwable t2) { host.toast("Нет приложения для открытия ссылки"); }
+        }
     }
 
     private void addAccent(LinearLayout card) {

@@ -233,6 +233,14 @@ public class MainActivity extends Activity implements Host {
         s.onShow();
     }
 
+    @Override public void home() {
+        Util.hideKeyboard(overlay);
+        if (!stack.isEmpty()) closeAll();
+        selectTab(0);
+    }
+
+    @Override public int depth() { return stack.size() + 1; }
+
     @Override public void pop() {
         if (stack.isEmpty()) return;
         final Screen s = stack.remove(stack.size() - 1);

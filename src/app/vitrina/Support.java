@@ -13,6 +13,9 @@ public class Support {
     /** Ссылка на публичные исходники этой версии (требование GPLv3). Заполните перед публикацией: тогда в «О приложении» появится строка со ссылкой. */
     static final String SOURCE_URL = "https://github.com/FREDYtv/vitrina";
 
+    /** Контакт разработчика (Telegram): ник без «@». Пустая строка скрывает блок «Связаться с разработчиком». */
+    static final String TG = "Fredy3d";
+
     static final String[][] ITEMS = {
     };
 }
