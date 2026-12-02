@@ -14,7 +14,15 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
     private TextView status;
     private final Map<String, TextView> btns = new HashMap<>();
     private final Map<String, Models.Info> infos = new HashMap<>();
-    private final Map<String, TextView> verViews = new HashMap<>(), wnViews = new HashMap<>();
+    private final Map<String, TextView> verViews = new HashMap<>();
+    private final Map<String, Wn> wnViews = new HashMap<>();
+
+    /** Блок «Что нового» под строкой обновления: рамка, подпись, текст и подсказка «Показать всё». */
+    private static class Wn {
+        View box;
+        TextView body, hint;
+        boolean open;
+    }
     private boolean alive = true;
 
     @Override View build(final Context c) {
@@ -129,40 +137,34 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
     private View updateRow(final Updates.Item it) {
         final Models.Info info = it.info;
         infos.put(info.pkg, info);
+        final LinearLayout box = UI.col(ctx);
         LinearLayout r = UI.row(ctx);
-        r.setPadding(UI.dp(16), UI.dp(10), UI.dp(12), UI.dp(10));
+        r.setPadding(UI.dp(16), UI.dp(10), UI.dp(12), UI.dp(6));
         UI.press(r, 0x00000000, 0);
         r.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { host.openApp(Models.Brief.from(info), info.pkg); }
         });
-        r.setOnLongClickListener(new View.OnLongClickListener() {
+        View.OnLongClickListener skip = new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) { askSkip(it); return true; }
-        });
+        };
+        r.setOnLongClickListener(skip);
         ImageView ic = UI.appIcon(ctx, 52, 13);
         Img.icon(ic, info.icon);
         r.addView(ic);
         LinearLayout t = UI.col(ctx);
-        t.addView(UI.line(ctx, info.name, 16, T.text, 1));
+        TextView name = UI.line(ctx, info.name, 16, T.text, 1);
+        name.setSingleLine(false);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.addView(name);
         String ver = (it.installedName.isEmpty() ? String.valueOf(it.installed) : it.installedName) + " → "
                 + (info.versionName.isEmpty() ? String.valueOf(info.versionCode) : info.versionName);
         TextView verLine = UI.line(ctx, ver + (info.fileSize > 0 ? "  ·  " + Util.size(info.fileSize) : ""), 12.5f, T.text2, 0);
+        verLine.setSingleLine(false);
+        verLine.setMaxLines(2);
+        verLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
         t.addView(verLine, UI.lp(UI.MATCH, UI.WRAP, 0, 2, 0, 0));
-        // «Что нового» под строкой версии: подгружается отдельно, тап по тексту раскрывает его целиком
-        final TextView wn = UI.tv(ctx, "", 13, T.text2, 0);
-        wn.setLineSpacing(0, 1.1f);
-        wn.setMaxLines(3);
-        wn.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        wn.setVisibility(View.GONE);
-        wn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                boolean open = wn.getMaxLines() > 3;
-                wn.setMaxLines(open ? 3 : 100);
-            }
-        });
-        t.addView(wn, UI.lp(UI.MATCH, UI.WRAP, 0, 4, 0, 0));
         verViews.put(info.pkg, verLine);
-        wnViews.put(info.pkg, wn);
-        applyDetail(it);
         r.addView(t, UI.lp(0, UI.WRAP, 14, 0, 8, 0));
         ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = 1;
         final TextView b = UI.button(ctx, "Обновить", false, null);
@@ -174,7 +176,39 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         btns.put(info.pkg, b);
         paint(b, Installs.get(info.pkg));
         r.addView(b);
-        return r;
+        box.addView(r);
+
+        // «Что нового»: отдельная карточка под строкой. Подпись и «Показать всё» подсказывают, что её можно раскрыть
+        final Wn w = new Wn();
+        LinearLayout card = UI.col(ctx);
+        card.setPadding(UI.dp(12), UI.dp(8), UI.dp(12), UI.dp(10));
+        UI.press(card, T.surface, 12);
+        LinearLayout head = UI.row(ctx);
+        head.addView(UI.tv(ctx, "Что нового", 12, T.accent, 2), UI.weight(UI.WRAP, 1));
+        w.hint = UI.tv(ctx, "Показать всё ▾", 12, T.accent, 0);
+        w.hint.setVisibility(View.GONE);
+        head.addView(w.hint);
+        card.addView(head);
+        w.body = UI.tv(ctx, "", 13.5f, T.text, 0);
+        w.body.setLineSpacing(0, 1.12f);
+        w.body.setMaxLines(3);
+        w.body.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        card.addView(w.body, UI.lp(UI.MATCH, UI.WRAP, 0, 3, 0, 0));
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (w.hint.getVisibility() != View.VISIBLE) return;      // текст короткий: раскрывать нечего
+                w.open = !w.open;
+                w.body.setMaxLines(w.open ? 200 : 3);
+                w.hint.setText(w.open ? "Свернуть ▴" : "Показать всё ▾");
+            }
+        });
+        card.setOnLongClickListener(skip);
+        w.box = card;
+        card.setVisibility(View.GONE);
+        box.addView(card, UI.lp(UI.MATCH, UI.WRAP, 16, 0, 16, 8));
+        wnViews.put(info.pkg, w);
+        applyDetail(it);
+        return box;
     }
 
     private static String detailKey(Updates.Item it) { return it.info.pkg + ":" + it.info.versionCode; }
@@ -182,15 +216,27 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
     /** Подставляет в строку обновления версию, размер и «что нового», если они уже загружены. */
     private void applyDetail(Updates.Item it) {
         Models.Info d = Updates.details.get(detailKey(it));
-        TextView ver = verViews.get(it.info.pkg), wn = wnViews.get(it.info.pkg);
-        if (d == null || ver == null || wn == null) return;
+        TextView ver = verViews.get(it.info.pkg);
+        final Wn w = wnViews.get(it.info.pkg);
+        if (d == null || ver == null || w == null) return;
         String vn = d.versionName.isEmpty() ? String.valueOf(it.info.versionCode) : d.versionName;
         String old = it.installedName.isEmpty() ? String.valueOf(it.installed) : it.installedName;
         ver.setText(old + " → " + vn + (d.fileSize > 0 ? "  ·  " + Util.size(d.fileSize) : ""));
         String text = d.whatsNew == null ? "" : d.whatsNew.trim();
-        if (text.isEmpty()) { wn.setVisibility(View.GONE); return; }
-        wn.setText(text);
-        wn.setVisibility(View.VISIBLE);
+        if (text.isEmpty()) { w.box.setVisibility(View.GONE); return; }
+        w.body.setText(text);
+        w.box.setVisibility(View.VISIBLE);
+        // подсказку «Показать всё» показываем, только если текст реально обрезан тремя строками
+        w.hint.setVisibility(text.length() > 110 || text.split("\\n").length > 3 ? View.VISIBLE : View.GONE);
+        w.body.post(new Runnable() {
+            @Override public void run() {
+                android.text.Layout l = w.body.getLayout();
+                if (l != null && !w.open) {
+                    int last = l.getLineCount() - 1;
+                    w.hint.setVisibility(last >= 0 && l.getEllipsisCount(last) > 0 ? View.VISIBLE : View.GONE);
+                }
+            }
+        });
     }
 
     /** По одному запросу на приложение с обновлением, по очереди, не больше 40 за раз; результат кэшируется до перезапуска. */
