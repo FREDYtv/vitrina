@@ -67,7 +67,8 @@ public class MainActivity extends Activity implements Host {
                 if (tabs[1] != null) tabs[1].onUpdatesChanged();
             }
         };
-        selectTab(Prefs.lastTab() >= 0 && Prefs.lastTab() < 3 ? Prefs.lastTab() : 0);
+        int startTab = Prefs.startTab() >= 0 && Prefs.startTab() < 3 ? Prefs.startTab() : Prefs.lastTab();
+        selectTab(startTab >= 0 && startTab < 3 ? startTab : 0);
         setBadge(Updates.updates.size());
         if (Prefs.checkOnStart()) {
             App.main.postDelayed(new Runnable() {

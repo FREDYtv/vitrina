@@ -14,6 +14,7 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
     private TextView status;
     private final Map<String, TextView> btns = new HashMap<>();
     private final Map<String, Models.Info> infos = new HashMap<>();
+    private final Map<String, TextView> verViews = new HashMap<>(), wnViews = new HashMap<>();
     private boolean alive = true;
 
     @Override View build(final Context c) {
@@ -59,6 +60,8 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         listBox.removeAllViews();
         btns.clear();
         infos.clear();
+        verViews.clear();
+        wnViews.clear();
         final Context c = ctx;
 
         if (Updates.scanning) {
@@ -84,6 +87,7 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
                 @Override public void onClick(View v) { updateAll(); }
             }), UI.lp(UI.MATCH, 48, 16, 4, 16, 8));
             for (Updates.Item it : Updates.updates) listBox.addView(updateRow(it));
+            loadDetails();
         }
         if (!Updates.skipped.isEmpty()) {
             LinearLayout sk = Cards.card(c);
@@ -91,8 +95,8 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
             Cards.row(c, sk, Icons.CLOSE, "Пропущенные обновления", "Не показываются в списке и уведомлениях",
                     Cards.value(c, String.valueOf(Updates.skipped.size())), new Runnable() {
                         @Override public void run() {
-                            new android.app.AlertDialog.Builder(ctx).setTitle("Вернуть пропущенные?")
-                                    .setMessage("Пропущенные версии снова появятся в списке обновлений.")
+                            new android.app.AlertDialog.Builder(ctx).setTitle("Вернуть пропущенные и скрытые?")
+                                    .setMessage("Пропущенные версии и скрытые приложения снова появятся в списке обновлений.")
                                     .setPositiveButton("Вернуть", new android.content.DialogInterface.OnClickListener() {
                                         @Override public void onClick(android.content.DialogInterface d, int w) {
                                             Prefs.clearIgnored();
@@ -114,7 +118,7 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
             }
         }
         if (!Updates.scanning && Updates.lastScan != 0) {
-            TextView note = UI.tv(c, "Сверяются только приложения, найденные в RuStore. Чтобы пропустить версию, удерживайте строку обновления. Если приложение установлено с иной подписью, "
+            TextView note = UI.tv(c, "Сверяются только приложения, найденные в RuStore. Чтобы пропустить версию или скрыть приложение, удерживайте строку обновления. Если приложение установлено с иной подписью, "
                     + "система не даст обновить его поверх — потребуется удалить и поставить заново.",
                     12.5f, T.text2, 0);
             note.setLineSpacing(0, 1.15f);
@@ -141,7 +145,24 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         t.addView(UI.line(ctx, info.name, 16, T.text, 1));
         String ver = (it.installedName.isEmpty() ? String.valueOf(it.installed) : it.installedName) + " → "
                 + (info.versionName.isEmpty() ? String.valueOf(info.versionCode) : info.versionName);
-        t.addView(UI.line(ctx, ver + (info.fileSize > 0 ? "  ·  " + Util.size(info.fileSize) : ""), 12.5f, T.text2, 0), UI.lp(UI.MATCH, UI.WRAP, 0, 2, 0, 0));
+        TextView verLine = UI.line(ctx, ver + (info.fileSize > 0 ? "  ·  " + Util.size(info.fileSize) : ""), 12.5f, T.text2, 0);
+        t.addView(verLine, UI.lp(UI.MATCH, UI.WRAP, 0, 2, 0, 0));
+        // «Что нового» под строкой версии: подгружается отдельно, тап по тексту раскрывает его целиком
+        final TextView wn = UI.tv(ctx, "", 13, T.text2, 0);
+        wn.setLineSpacing(0, 1.1f);
+        wn.setMaxLines(3);
+        wn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        wn.setVisibility(View.GONE);
+        wn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean open = wn.getMaxLines() > 3;
+                wn.setMaxLines(open ? 3 : 100);
+            }
+        });
+        t.addView(wn, UI.lp(UI.MATCH, UI.WRAP, 0, 4, 0, 0));
+        verViews.put(info.pkg, verLine);
+        wnViews.put(info.pkg, wn);
+        applyDetail(it);
         r.addView(t, UI.lp(0, UI.WRAP, 14, 0, 8, 0));
         ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = 1;
         final TextView b = UI.button(ctx, "Обновить", false, null);
@@ -156,16 +177,86 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         return r;
     }
 
+    private static String detailKey(Updates.Item it) { return it.info.pkg + ":" + it.info.versionCode; }
+
+    /** Подставляет в строку обновления версию, размер и «что нового», если они уже загружены. */
+    private void applyDetail(Updates.Item it) {
+        Models.Info d = Updates.details.get(detailKey(it));
+        TextView ver = verViews.get(it.info.pkg), wn = wnViews.get(it.info.pkg);
+        if (d == null || ver == null || wn == null) return;
+        String vn = d.versionName.isEmpty() ? String.valueOf(it.info.versionCode) : d.versionName;
+        String old = it.installedName.isEmpty() ? String.valueOf(it.installed) : it.installedName;
+        ver.setText(old + " → " + vn + (d.fileSize > 0 ? "  ·  " + Util.size(d.fileSize) : ""));
+        String text = d.whatsNew == null ? "" : d.whatsNew.trim();
+        if (text.isEmpty()) { wn.setVisibility(View.GONE); return; }
+        wn.setText(text);
+        wn.setVisibility(View.VISIBLE);
+    }
+
+    /** По одному запросу на приложение с обновлением, по очереди, не больше 40 за раз; результат кэшируется до перезапуска. */
+    private void loadDetails() {
+        if (Updates.detailsLoading) return;
+        final java.util.List<Updates.Item> todo = new java.util.ArrayList<>();
+        for (Updates.Item it : Updates.updates) {
+            if (Updates.details.containsKey(detailKey(it))) applyDetail(it);
+            else if (todo.size() < 40) todo.add(it);
+        }
+        if (todo.isEmpty()) return;
+        Updates.detailsLoading = true;
+        App.io.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    for (final Updates.Item it : todo) {
+                        if (!alive) break;
+                        try {
+                            final Models.Info d = Api.info(it.info.pkg);
+                            App.main.post(new Runnable() {
+                                @Override public void run() {
+                                    Updates.details.put(detailKey(it), d);
+                                    if (alive) applyDetail(it);
+                                }
+                            });
+                        } catch (Throwable ignored) { }   // нет подробностей — строка остаётся как была
+                    }
+                } finally {
+                    Updates.detailsLoading = false;
+                }
+            }
+        });
+    }
+
     private void askSkip(final Updates.Item it) {
+        new android.app.AlertDialog.Builder(ctx).setTitle(it.info.name)
+                .setItems(new String[]{"Пропустить эту версию", "Больше не проверять это приложение"},
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int which) {
+                                if (which == 0) askSkipVersion(it); else askSkipApp(it);
+                            }
+                        }).setNegativeButton("Отмена", null).show();
+    }
+
+    private void doSkip(Updates.Item it) {
+        Updates.removeUpdated(it.info.pkg);
+        Updates.skipped.add(it);
+        host.setBadge(Updates.updates.size());
+        render();
+    }
+
+    private void askSkipApp(final Updates.Item it) {
+        new android.app.AlertDialog.Builder(ctx).setTitle("Больше не проверять?")
+                .setMessage(it.info.name + ": обновления этого приложения не будут показываться в списке и уведомлениях, пока вы не нажмёте «Вернуть» в блоке «Пропущенные обновления».")
+                .setPositiveButton("Не проверять", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) { Prefs.ignoreApp(it.info.pkg); doSkip(it); }
+                }).setNegativeButton("Отмена", null).show();
+    }
+
+    private void askSkipVersion(final Updates.Item it) {
         new android.app.AlertDialog.Builder(ctx).setTitle("Пропустить эту версию?")
                 .setMessage(it.info.name + ": новая версия не будет показываться в списке и уведомлениях. Следующую версию вы увидите.")
                 .setPositiveButton("Пропустить", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
                         Prefs.ignore(it.info.pkg, it.info.versionCode);
-                        Updates.removeUpdated(it.info.pkg);
-                        Updates.skipped.add(it);
-                        host.setBadge(Updates.updates.size());
-                        render();
+                        doSkip(it);
                     }
                 }).setNegativeButton("Отмена", null).show();
     }

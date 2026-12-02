@@ -71,7 +71,17 @@ public class Prefs {
         for (String x : sp.getString("ignored", "").split(",")) if (!x.isEmpty()) s.add(x);
         return s;
     }
-    static boolean isIgnored(String pkg, long code) { return ignoredSet().contains(pkg + ":" + code); }
+    /** Пропущена конкретная версия либо приложение целиком (запись «пакет:*»). */
+    static boolean isIgnored(String pkg, long code) {
+        java.util.Set<String> s = ignoredSet();
+        return s.contains(pkg + ":" + code) || s.contains(pkg + ":*");
+    }
+    /** Больше не проверять обновления этого приложения. */
+    static void ignoreApp(String pkg) {
+        java.util.Set<String> s = ignoredSet();
+        s.add(pkg + ":*");
+        sp.edit().putString("ignored", android.text.TextUtils.join(",", s)).apply();
+    }
     static void ignore(String pkg, long code) {
         java.util.Set<String> s = ignoredSet();
         s.add(pkg + ":" + code);
@@ -90,6 +100,9 @@ public class Prefs {
     static boolean twoRows() { return sp.getBoolean("two_rows", true); }
     static void setTwoRows(boolean v) { sp.edit().putBoolean("two_rows", v).apply(); }
 
+    /** Вкладка при запуске: -1 — та, что была открыта в прошлый раз; 0 — Главная; 1 — Обновления; 2 — Настройки. */
+    static int startTab() { return sp.getInt("start_tab", -1); }
+    static void setStartTab(int v) { sp.edit().putInt("start_tab", v).apply(); }
     static int lastTab() { return sp.getInt("tab", 0); }
     static void setLastTab(int v) { sp.edit().putInt("tab", v).apply(); }
 

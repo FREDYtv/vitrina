@@ -42,6 +42,10 @@ public class Updates {
         return 4;
     }
 
+    /** Подробности обновлений (версия, размер, «что нового»), подгружаемые по одному запросу на приложение. Ключ: пакет:versionCode. */
+    static final Map<String, Models.Info> details = new HashMap<>();
+    static volatile boolean detailsLoading;
+
     static final List<Item> updates = new ArrayList<>();
     static final List<Item> current = new ArrayList<>();
     static final List<Item> skipped = new ArrayList<>();

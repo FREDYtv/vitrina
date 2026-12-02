@@ -63,6 +63,15 @@ public class SettingsScreen extends Screen {
                         }).show();
             }
         });
+        final String[] starts = {"Как в прошлый раз", "Главная", "Обновления", "Настройки"};
+        Cards.row(c, look, Icons.HOME, "Вкладка при запуске", null, Cards.value(c, starts[Prefs.startTab() + 1]), new Runnable() {
+            @Override public void run() {
+                new AlertDialog.Builder(ctx).setTitle("Вкладка при запуске")
+                        .setSingleChoiceItems(starts, Prefs.startTab() + 1, new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setStartTab(which - 1); render(); }
+                        }).show();
+            }
+        });
         addAccent(look);
         Cards.row(c, look, Icons.MOON, "Чёрная тема (AMOLED)", "Чистый чёрный фон в тёмной теме — экономит заряд на OLED-экранах",
                 Cards.toggle(c, Prefs.amoled(), new CompoundButton.OnCheckedChangeListener() {

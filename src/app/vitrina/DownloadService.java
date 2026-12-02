@@ -84,8 +84,23 @@ public class DownloadService extends Service {
         goForeground(notification(label, -1, pending.incrementAndGet() - 1));
         queue.execute(new Runnable() {
             @Override public void run() {
+                android.os.PowerManager.WakeLock wl = null;
+                android.net.wifi.WifiManager.WifiLock wf = null;
                 try {
-                    work(pkg, appId, label, saveOnly, ver, resumeDl);
+                    // Не даём процессору и Wi‑Fi «засыпать» при выключенном экране, пока идёт загрузка (с потолком времени)
+                    android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+                    wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "vitrina:download");
+                    wl.setReferenceCounted(false);
+                    wl.acquire(60 * 60 * 1000L);
+                    android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                    if (wm != null) {
+                        wf = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "vitrina:download");
+                        wf.setReferenceCounted(false);
+                        wf.acquire();
+                    }
+                } catch (Throwable ignored) { }
+                try {
+                    workWithRetry(pkg, appId, label, saveOnly, ver, resumeDl);
                 } catch (Cancelled c) {
                     Installer.deleteRec(Installer.workDir(DownloadService.this, pkg));
                     Installs.set(pkg, new Installs.St(Installs.IDLE));
@@ -100,6 +115,8 @@ public class DownloadService extends Service {
                     Installs.set(pkg, new Installs.St(Installs.FAILED, Http.friendly(t)
                             + (partial ? " Повторите — загрузка продолжится с места остановки." : "")));
                 } finally {
+                    try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable ignored) { }
+                    try { if (wf != null && wf.isHeld()) wf.release(); } catch (Throwable ignored) { }
                     Installs.clearCancel(pkg);
                     if (pending.decrementAndGet() <= 0) {
                         stopForeground(true);
@@ -112,6 +129,25 @@ public class DownloadService extends Service {
     }
 
     @Override public void onDestroy() { queue.shutdown(); super.onDestroy(); }
+
+    /** При обрыве сети или зависании пробуем ещё до двух раз, продолжая с места остановки. */
+    private void workWithRetry(String pkg, long appId, String label, boolean saveOnly, String ver, boolean resume) throws Exception {
+        int attempt = 0;
+        while (true) {
+            try {
+                work(pkg, appId, label, saveOnly, ver, resume);
+                return;
+            } catch (BadHash h) {
+                throw h;
+            } catch (IOException e) {
+                if (++attempt >= 3 || Installs.isCancelled(pkg)) throw e;
+                Installs.set(pkg, new Installs.St(Installs.PREPARING, "Связь прервалась, повторяем (" + (attempt + 1) + " из 3)…"));
+                try { Thread.sleep(2000L * attempt); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw e; }
+                check(pkg);
+                resume = true;
+            }
+        }
+    }
 
     private void work(String pkg, long appId, String label, boolean saveOnly, String ver, boolean resume) throws Exception {
         try {
