@@ -203,6 +203,17 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
         head.addView(t, UI.lp(0, UI.WRAP, 12, 0, 0, 0));
         ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = 1;
         card.addView(head);
+        if (c.files.size() > 1) {      // приложение из нескольких частей (splits): показываем, из чего складывается размер
+            StringBuilder fl = new StringBuilder();
+            int shown = 0;
+            for (File f : c.files) {
+                if (shown++ == 6) { fl.append("\n… и ещё ").append(c.files.size() - 6); break; }
+                if (fl.length() > 0) fl.append('\n');
+                fl.append(f.getName()).append(" · ").append(Util.size(f.length()));
+            }
+            TextView ft = UI.tv(ctx, fl.toString(), 11.5f, T.text2, 0);
+            card.addView(ft, UI.lp(UI.MATCH, UI.WRAP, 0, 8, 0, 0));
+        }
 
         LinearLayout actions = UI.row(ctx);
         if (c.valid) {
@@ -260,11 +271,24 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
         send(u);
     }
 
-    private void deleteCached(Cached c) {
-        Installer.deleteRec(Installer.workDir(ctx, c.pkg));
+    private void deleteCached(final Cached c) {
         Installs.takeReady(c.pkg);
         if (Installs.get(c.pkg).kind == Installs.READY) Installs.set(c.pkg, new Installs.St(Installs.IDLE));
-        refresh();
+        final File dir = Installer.workDir(ctx, c.pkg);
+        final long before = Util.dirSize(dir);
+        App.io.execute(new Runnable() {
+            @Override public void run() {
+                Installer.deleteRec(dir);
+                final boolean gone = !dir.exists();
+                App.main.post(new Runnable() {
+                    @Override public void run() {
+                        if (!alive) return;
+                        host.toast(gone ? "Удалено, освобождено " + Util.size(before) : "Не удалось удалить часть файлов");
+                        refresh();
+                    }
+                });
+            }
+        });
     }
 
     private void confirmClear() {
