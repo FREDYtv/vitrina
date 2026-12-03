@@ -16,6 +16,9 @@ public class Support {
     /** Контакт разработчика (Telegram): ник без «@». Пустая строка скрывает блок «Связаться с разработчиком». */
     static final String TG = "Fredy3d";
 
+    /** Ссылка для добровольной поддержки (ЮMoney). Открывается в браузере только по нажатию; пустая строка скрывает блок в настройках. */
+    static final String DONATE_URL = "https://yoomoney.ru/to/410012046912999";
+
     static final String[][] ITEMS = {
     };
 }

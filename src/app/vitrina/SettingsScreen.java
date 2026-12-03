@@ -13,6 +13,7 @@ import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.TextView;
 import java.io.File;
 
 public class SettingsScreen extends Screen {
@@ -338,6 +339,37 @@ public class SettingsScreen extends Screen {
                     }
                 });
         box.addView(dg);
+
+        // ---------- Поддержать Витрину ----------
+        if (!Support.DONATE_URL.isEmpty()) {
+            box.addView(Cards.group(c, "Поддержать Витрину"));
+            LinearLayout thanks = Cards.card(c);
+            LinearLayout head = UI.col(c);
+            head.setPadding(UI.dp(18), UI.dp(16), UI.dp(18), UI.dp(14));
+            LinearLayout top = UI.row(c);
+            FrameLayout badge = new FrameLayout(c);
+            badge.setBackground(UI.shape(UI.alpha(T.accent, 0.16f), 22));
+            badge.addView(UI.icon(c, Icons.HEART, T.accent, 24), new FrameLayout.LayoutParams(UI.dp(24), UI.dp(24), Gravity.CENTER));
+            top.addView(badge, new LinearLayout.LayoutParams(UI.dp(44), UI.dp(44)));
+            top.addView(UI.tv(c, "Спасибо, что пользуетесь Витриной!", 17, T.text, 2), UI.lp(0, UI.WRAP, 14, 0, 0, 0));
+            ((LinearLayout.LayoutParams) top.getChildAt(1).getLayoutParams()).weight = 1;
+            head.addView(top);
+            TextView msg = UI.tv(c, "Приложение бесплатное, без рекламы и сбора данных. Если оно вам полезно и хочется поблагодарить автора, "
+                    + "можно отправить любую сумму через ЮMoney. Это добровольно и ни на что не влияет в работе приложения.", 14, T.text2, 0);
+            msg.setLineSpacing(0, 1.15f);
+            head.addView(msg, UI.lp(UI.MATCH, UI.WRAP, 0, 12, 0, 0));
+            thanks.addView(head);
+            Cards.row(c, thanks, Icons.HEART, "Поддержать через ЮMoney", "Откроется страница ЮMoney в браузере", Cards.chevron(c), new Runnable() {
+                @Override public void run() {
+                    try { ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Support.DONATE_URL))); }
+                    catch (Throwable t) { host.toast("Нет приложения для открытия ссылки"); }
+                }
+            });
+            Cards.row(c, thanks, Icons.SHARE, "Скопировать ссылку", null, null, new Runnable() {
+                @Override public void run() { Util.copy(ctx, "Поддержать Витрину", Support.DONATE_URL); host.toast("Ссылка скопирована"); }
+            });
+            box.addView(thanks);
+        }
 
         // ---------- О приложении ----------
         box.addView(Cards.group(c, "О приложении"));
