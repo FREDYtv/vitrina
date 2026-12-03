@@ -36,7 +36,7 @@ public class Updates {
             "com.samsung.android.packageinstaller"));
 
     /** 1 — магазины (RuStore, OpenStore, Витрина), 2 — установлено вручную, 4 — неизвестно и прочее. */
-    private static int groupOf(String src) {
+    static int groupOf(String src) {
         if (src.equals("ru.vk.store") || src.equals("app.vitrina") || src.startsWith("dev.mi6e4ka.openstore")) return 1;
         if (MANUAL_INSTALLERS.contains(src)) return 2;
         return 4;
@@ -155,10 +155,12 @@ public class Updates {
         Set<String> seen = new HashSet<>();
         List<Inst> out = new ArrayList<>();
         int mask = Prefs.updSources();
+        Set<String> black = Prefs.blacklist();
         for (ResolveInfo ri : pm.queryIntentActivities(i, 0)) {
             ApplicationInfo ai = ri.activityInfo.applicationInfo;
             boolean system = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0 && (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0;
             if (system || ai.packageName.equals(c.getPackageName()) || !seen.add(ai.packageName)) continue;
+            if (black.contains(ai.packageName)) continue;      // чёрный список: приложение не проверяется совсем
             String src = source(pm, ai.packageName);
             if ((groupOf(src) & mask) == 0) continue;
             try {
@@ -175,7 +177,7 @@ public class Updates {
         return out;
     }
 
-    private static String source(PackageManager pm, String pkg) {
+    static String source(PackageManager pm, String pkg) {
         String s = null;
         try {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -189,6 +191,20 @@ public class Updates {
             }
         } catch (Exception ignored) { }
         return s == null ? "null" : s;
+    }
+
+    /** Читаемое название источника, из которого установлено приложение. */
+    static String sourceName(String src) {
+        if (src == null || src.equals("null")) return "Неизвестно (ADB или другое)";
+        if (src.equals("ru.vk.store")) return "RuStore";
+        if (src.equals("app.vitrina")) return "Витрина";
+        if (src.startsWith("dev.mi6e4ka.openstore")) return "OpenStore";
+        if (src.equals("com.android.vending")) return "Google Play";
+        if (src.equals("com.huawei.appmarket")) return "AppGallery";
+        if (src.equals("org.fdroid.fdroid")) return "F-Droid";
+        if (src.equals("com.aurora.store")) return "Aurora Store";
+        if (MANUAL_INSTALLERS.contains(src)) return "Вручную (APK-файл)";
+        return src;
     }
 
     static void removeUpdated(String pkg) {

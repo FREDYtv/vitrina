@@ -201,6 +201,11 @@ public class SettingsScreen extends Screen {
                                 }).setNegativeButton("Отмена", null).show();
                     }
                 });
+        int nb = Prefs.blacklist().size();
+        Cards.row(c, cat, Icons.CLOSE, "Исключения из проверки", "Чёрный список: приложения, для которых обновления не ищутся и не показываются",
+                Cards.value(c, nb == 0 ? "Пусто" : String.valueOf(nb)), new Runnable() {
+                    @Override public void run() { host.push(new BlacklistScreen()); }
+                });
         box.addView(cat);
 
         // ---------- Ссылки ----------

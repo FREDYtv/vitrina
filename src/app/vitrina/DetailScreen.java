@@ -291,6 +291,11 @@ public class DetailScreen extends Screen implements Installs.Listener {
         if (!info.company.isEmpty()) addKv(kv, "Разработчик", info.company);
         if (!info.cats.isEmpty()) addKv(kv, "Категории", android.text.TextUtils.join(", ", info.cats));
         addKv(kv, "Пакет", info.pkg);
+        addKv(kv, "Скачивается из", "Каталог RuStore (файл, опубликованный в RuStore разработчиком приложения)");
+        if (Util.installedVersion(c, pkg) > 0) {
+            try { addKv(kv, "Установлено из", Updates.sourceName(Updates.source(c.getPackageManager(), pkg))); }
+            catch (Throwable ignored) { }
+        }
         content.addView(kv);
 
         LinearLayout links = Cards.card(c);

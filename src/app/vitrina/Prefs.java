@@ -76,18 +76,37 @@ public class Prefs {
         java.util.Set<String> s = ignoredSet();
         return s.contains(pkg + ":" + code) || s.contains(pkg + ":*");
     }
-    /** Больше не проверять обновления этого приложения. */
-    static void ignoreApp(String pkg) {
+    /** Единый чёрный список: приложения, которые вообще не проверяются на обновления (записи «пакет:*»). */
+    static java.util.Set<String> blacklist() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String x : ignoredSet()) if (x.endsWith(":*")) out.add(x.substring(0, x.length() - 2));
+        return out;
+    }
+    static boolean isBlacklisted(String pkg) { return ignoredSet().contains(pkg + ":*"); }
+    static void setBlacklisted(String pkg, boolean on) {
         java.util.Set<String> s = ignoredSet();
-        s.add(pkg + ":*");
+        if (on) s.add(pkg + ":*"); else s.remove(pkg + ":*");
         sp.edit().putString("ignored", android.text.TextUtils.join(",", s)).apply();
     }
+    /** Больше не проверять обновления этого приложения. */
+    static void ignoreApp(String pkg) { setBlacklisted(pkg, true); }
     static void ignore(String pkg, long code) {
         java.util.Set<String> s = ignoredSet();
         s.add(pkg + ":" + code);
         sp.edit().putString("ignored", android.text.TextUtils.join(",", s)).apply();
     }
     static void clearIgnored() { sp.edit().remove("ignored").apply(); }
+    /** Снимает пропуски отдельных версий; чёрный список приложений остаётся. */
+    static void clearSkippedVersions() {
+        java.util.Set<String> s = ignoredSet();
+        for (java.util.Iterator<String> it = s.iterator(); it.hasNext();) if (!it.next().endsWith(":*")) it.remove();
+        sp.edit().putString("ignored", android.text.TextUtils.join(",", s)).apply();
+    }
+    static void clearBlacklist() {
+        java.util.Set<String> s = ignoredSet();
+        for (java.util.Iterator<String> it = s.iterator(); it.hasNext();) if (it.next().endsWith(":*")) it.remove();
+        sp.edit().putString("ignored", android.text.TextUtils.join(",", s)).apply();
+    }
 
     /** Лимит дискового кэша картинок, МБ. */
     static int imgCacheMb() { return sp.getInt("img_mb", 50); }

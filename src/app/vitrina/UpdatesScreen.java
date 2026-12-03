@@ -103,11 +103,11 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
             Cards.row(c, sk, Icons.CLOSE, "Пропущенные обновления", "Не показываются в списке и уведомлениях",
                     Cards.value(c, String.valueOf(Updates.skipped.size())), new Runnable() {
                         @Override public void run() {
-                            new android.app.AlertDialog.Builder(ctx).setTitle("Вернуть пропущенные и скрытые?")
-                                    .setMessage("Пропущенные версии и скрытые приложения снова появятся в списке обновлений.")
+                            new android.app.AlertDialog.Builder(ctx).setTitle("Вернуть пропущенные версии?")
+                                    .setMessage("Пропущенные версии снова появятся в списке обновлений. Чёрный список приложений не меняется.")
                                     .setPositiveButton("Вернуть", new android.content.DialogInterface.OnClickListener() {
                                         @Override public void onClick(android.content.DialogInterface d, int w) {
-                                            Prefs.clearIgnored();
+                                            Prefs.clearSkippedVersions();
                                             Updates.lastScan = 0;
                                             Updates.scan(ctx);
                                         }
@@ -290,9 +290,14 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
 
     private void askSkipApp(final Updates.Item it) {
         new android.app.AlertDialog.Builder(ctx).setTitle("Больше не проверять?")
-                .setMessage(it.info.name + ": обновления этого приложения не будут показываться в списке и уведомлениях, пока вы не нажмёте «Вернуть» в блоке «Пропущенные обновления».")
+                .setMessage(it.info.name + ": приложение попадёт в чёрный список и не будет проверяться. Вернуть его можно в «Настройки → Исключения из проверки».")
                 .setPositiveButton("Не проверять", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) { Prefs.ignoreApp(it.info.pkg); doSkip(it); }
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        Prefs.setBlacklisted(it.info.pkg, true);
+                        Updates.removeUpdated(it.info.pkg);
+                        host.setBadge(Updates.updates.size());
+                        render();
+                    }
                 }).setNegativeButton("Отмена", null).show();
     }
 
