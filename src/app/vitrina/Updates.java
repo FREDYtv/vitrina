@@ -216,6 +216,8 @@ public class Updates {
     // ---------- результаты проверки запоминаются между запусками ----------
     private static final String CACHE_FILE = "updates_cache.json";
     private static boolean restored;
+    private static final java.util.concurrent.atomic.AtomicInteger persistSeq = new java.util.concurrent.atomic.AtomicInteger();
+    private static final Object persistLock = new Object();
 
     private static org.json.JSONArray itemsJson(List<Item> l) throws org.json.JSONException {
         org.json.JSONArray a = new org.json.JSONArray();
@@ -239,10 +241,16 @@ public class Updates {
             json = o.toString();
         } catch (Throwable t) { return; }
         final java.io.File f = new java.io.File(App.inst.getFilesDir(), CACHE_FILE);
+        final int my = persistSeq.incrementAndGet();
         App.io.execute(new Runnable() {
             @Override public void run() {
-                try (java.io.FileOutputStream os = new java.io.FileOutputStream(f)) { os.write(json.getBytes("UTF-8")); }
-                catch (Throwable ignored) { }
+                synchronized (persistLock) {
+                    if (my != persistSeq.get()) return;         // уже есть более свежая версия — эту не пишем
+                    java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
+                    try (java.io.FileOutputStream os = new java.io.FileOutputStream(tmp)) { os.write(json.getBytes("UTF-8")); }
+                    catch (Throwable t) { tmp.delete(); return; }
+                    if (!tmp.renameTo(f)) tmp.delete();
+                }
             }
         });
     }

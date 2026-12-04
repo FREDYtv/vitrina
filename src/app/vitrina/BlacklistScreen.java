@@ -155,6 +155,7 @@ public class BlacklistScreen extends Screen {
                             for (int i = Updates.skipped.size() - 1; i >= 0; i--) if (Updates.skipped.get(i).info.pkg.equals(r.pkg)) Updates.skipped.remove(i);
                             host.setBadge(Updates.updates.size());
                             Updates.persist();
+                            if (!checked) host.toast("Приложение вернётся в проверку после следующего обновления списка");
                             render();
                         }
                     }), null);

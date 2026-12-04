@@ -166,12 +166,17 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
                 @Override public void run() { confirmClear(); }
             }));
             for (Cached c : cached) list.addView(cachedCard(c), UI.lp(UI.MATCH, UI.WRAP, 0, 0, 0, 10));
-            list.addView(UI.tv(ctx, "Файлы из этого списка Витрина удаляет сама через 3 суток.", 12.5f, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 4, 0, 4, 0));
+            list.addView(UI.tv(ctx, "Файлы из этого списка Витрина удаляет сама через " + life() + ".", 12.5f, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 4, 0, 4, 0));
         }
         if (!saved.isEmpty()) {
             list.addView(sectionTitle("Сохранено в «Загрузки»", null, null));
             for (Saved s : saved) list.addView(savedCard(s), UI.lp(UI.MATCH, UI.WRAP, 0, 0, 0, 10));
         }
+    }
+
+    private static String life() {
+        int h = Prefs.apkKeepHours();
+        return h == 3 ? "3 часа" : h == 24 ? "сутки" : h == 168 ? "неделю" : "3 суток";
     }
 
     private View sectionTitle(String title, String action, Runnable onAction) {

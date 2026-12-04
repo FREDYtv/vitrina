@@ -159,6 +159,12 @@ public class SettingsScreen extends Screen {
                                 }).show();
                     }
                 });
+        long apkCacheBytes = ApkCache.size(ctx);
+        if (apkCacheBytes > 0) {
+            Cards.row(c, dl, Icons.TRASH, "Очистить кеш APK", "Сейчас в кеше: " + Util.size(apkCacheBytes), null, new Runnable() {
+                @Override public void run() { ApkCache.clear(ctx); host.toast("Кеш APK очищен"); render(); }
+            });
+        }
         final String[] splitLabels = {"Одним файлом .apks", "Отдельными .apk"};
         Cards.row(c, dl, Icons.LIST, "Сохранение в «Загрузки»", "Приложение из одного APK всегда сохраняется как .apk. Если частей несколько (splits), выберите формат",
                 Cards.value(c, splitLabels[Prefs.splitSave() == 1 ? 1 : 0]), new Runnable() {

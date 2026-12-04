@@ -121,7 +121,7 @@ public class Prefs {
     static void setTwoRows(boolean v) { sp.edit().putBoolean("two_rows", v).apply(); }
 
     /** Вкладка при запуске: -1 — та, что была открыта в прошлый раз; 0 — Главная; 1 — Обновления; 2 — Настройки. */
-    static int startTab() { return sp.getInt("start_tab", -1); }
+    static int startTab() { int v = sp.getInt("start_tab", -1); return v < -1 || v > 2 ? -1 : v; }
 
     /** Экономия трафика: 0 — никогда, 1 — в платных сетях, 2 — всегда. */
     static int dataSaver() { int v = sp.getInt("saver", 0); return v < 0 || v > 2 ? 0 : v; }

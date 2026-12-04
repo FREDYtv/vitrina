@@ -177,7 +177,7 @@ public class DownloadService extends Service {
 
         if (saveOnly) {
             String where = saveToDownloads(apks, label, ver);
-            Installer.deleteRec(dir);
+            ApkCache.keepOrDelete(this, pkg);
             Installs.set(pkg, new Installs.St(Installs.SAVED, where));
             Installer.notifyAction(this, pkg, label, "Сохранено: " + where,
                     new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
