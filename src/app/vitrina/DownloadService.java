@@ -40,7 +40,7 @@ public class DownloadService extends Service {
 
     static void start(Context c, Models.Info info) { start(c, info, false); }
 
-    /** Скачать и сохранить файл в «Загрузки/Vitrina», не устанавливая (Android 10+). */
+    /** Скачать и сохранить файл в «Загрузки», не устанавливая (Android 10+). */
     static void save(Context c, Models.Info info) { start(c, info, true); }
 
     private static void start(Context c, Models.Info info, boolean save) {
@@ -165,6 +165,35 @@ public class DownloadService extends Service {
         List<Models.Link> links = Api.downloadLinks(appId, Util.installedVersion(this, pkg) < 0);
         check(pkg);
 
+        File dir = Installer.workDir(this, pkg);
+        List<File> apks = ApkCache.restore(this, pkg, links);   // эта версия уже скачана и лежит в кеше
+        if (apks != null) {
+            Installs.set(pkg, new Installs.St(Installs.PREPARING, "Файл найден в кеше"));
+        } else {
+            apks = fetch(pkg, label, links, resume);
+            ApkCache.stamp(dir, links);
+        }
+        check(pkg);
+
+        if (saveOnly) {
+            String where = saveToDownloads(apks, label, ver);
+            Installer.deleteRec(dir);
+            Installs.set(pkg, new Installs.St(Installs.SAVED, where));
+            Installer.notifyAction(this, pkg, label, "Сохранено: " + where,
+                    new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
+        if (Prefs.autoInstall()) {
+            Installer.commit(this, pkg, label, apks);
+        } else {
+            Installs.putReady(pkg, apks);
+            Installs.set(pkg, new Installs.St(Installs.READY));
+            Installer.notifyAction(this, pkg, label, "Скачано. Нажмите, чтобы установить", Installer.openAppIntent(this, pkg));
+        }
+    }
+
+    /** Скачивает и проверяет все части; возвращает готовые к установке APK. */
+    private List<File> fetch(String pkg, String label, List<Models.Link> links, boolean resume) throws Exception {
         long total = 0;
         for (Models.Link l : links) total += l.size;
         File dir = Installer.workDir(this, pkg);
@@ -192,34 +221,29 @@ public class DownloadService extends Service {
         List<File> apks = new ArrayList<>();
         for (File z : parts) apks.addAll(unwrap(z, dir));
         check(pkg);
-
-        if (saveOnly) {
-            String where = saveToDownloads(apks, label, ver);
-            Installer.deleteRec(dir);
-            Installs.set(pkg, new Installs.St(Installs.SAVED, where));
-            Installer.notifyAction(this, pkg, label, "Сохранено: " + where,
-                    new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            return;
-        }
-        if (Prefs.autoInstall()) {
-            Installer.commit(this, pkg, label, apks);
-        } else {
-            Installs.putReady(pkg, apks);
-            Installs.set(pkg, new Installs.St(Installs.READY));
-            Installer.notifyAction(this, pkg, label, "Скачано. Нажмите, чтобы установить", Installer.openAppIntent(this, pkg));
-        }
+        return apks;
     }
 
-    /** Копирует APK в публичную папку через MediaStore; несколько файлов (splits) упаковывает в .apks. */
+    /**
+     * Копирует APK прямо в «Загрузки» через MediaStore, без вложенной папки. Одно приложение — один .apk;
+     * приложение из нескольких частей (splits) упаковывается в .apks или, по настройке, сохраняется отдельными .apk.
+     */
     private String saveToDownloads(List<File> apks, String label, String ver) throws IOException {
         String base = label.replaceAll("[\\\\/:*?\"<>|\\s]+", "_");
         if (base.length() > 60) base = base.substring(0, 60);
         String v = ver.replaceAll("[^0-9A-Za-z._-]", "");
-        boolean single = apks.size() == 1;
-        String name = base + (v.isEmpty() ? "" : "_" + v) + (single ? ".apk" : ".apks");
-        File src = apks.get(0), tmp = null;
-        if (!single) {
-            tmp = new File(getCacheDir(), "bundle.tmp");
+        String stem = base + (v.isEmpty() ? "" : "_" + v);
+        String apkMime = "application/vnd.android.package-archive";
+        if (apks.size() == 1) {
+            insertDownload(stem + ".apk", apkMime, apks.get(0));
+            return "Загрузки/" + stem + ".apk";
+        }
+        if (Prefs.splitSave() == 1) {
+            for (int i = 0; i < apks.size(); i++) insertDownload(stem + "_part" + (i + 1) + ".apk", apkMime, apks.get(i));
+            return "Загрузки/" + stem + "_part1…" + apks.size() + ".apk";
+        }
+        File tmp = new File(getCacheDir(), "bundle.tmp");
+        try {
             try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new FileOutputStream(tmp))) {
                 z.setLevel(java.util.zip.Deflater.NO_COMPRESSION);
                 for (File f : apks) {
@@ -232,12 +256,18 @@ public class DownloadService extends Service {
                     z.closeEntry();
                 }
             }
-            src = tmp;
+            insertDownload(stem + ".apks", "application/octet-stream", tmp);
+        } finally {
+            tmp.delete();
         }
+        return "Загрузки/" + stem + ".apks";
+    }
+
+    private void insertDownload(String name, String mime, File src) throws IOException {
         android.content.ContentValues cv = new android.content.ContentValues();
         cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
-        cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, single ? "application/vnd.android.package-archive" : "application/octet-stream");
-        cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Vitrina");
+        cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+        cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
         android.content.ContentResolver r = getContentResolver();
         android.net.Uri u = r.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
         if (u == null) throw new IOException("Не удалось создать файл в «Загрузках»");
@@ -245,10 +275,7 @@ public class DownloadService extends Service {
             byte[] buf = new byte[131072];
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        } finally {
-            if (tmp != null) tmp.delete();
         }
-        return "Загрузки/Vitrina/" + name;
     }
 
     private void check(String pkg) { if (Installs.isCancelled(pkg)) throw new Cancelled(); }

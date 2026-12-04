@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * «Файлы загрузок»: скачанные, но не установленные пакеты (кэш Витрины) и APK, которые вы сохранили в «Загрузки/Vitrina».
+ * «Файлы загрузок»: скачанные, но не установленные пакеты (кеш Витрины) и APK, которые вы сохранили в «Загрузки».
  * Из списка их можно установить, отправить в другое приложение или удалить.
  */
 public class DownloadsScreen extends Screen implements Installs.Listener {
@@ -37,7 +37,7 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
     private boolean alive = true;
     private int gen;
 
-    /** Пакет в кэше Витрины. */
+    /** Пакет в кеше Витрины. */
     static class Cached {
         String pkg, label = "", version = "";
         long size, date;
@@ -46,7 +46,7 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
         List<File> files = new ArrayList<>();
     }
 
-    /** Файл в «Загрузки/Vitrina». */
+    /** Файл в «Загрузки», сохранённый Витриной. */
     static class Saved {
         Uri uri;
         String name;
@@ -134,7 +134,7 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
         if (Build.VERSION.SDK_INT < 29) return out;
         try (Cursor q = ctx.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                 new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED},
-                MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?", new String[]{"Download/Vitrina%"},
+                MediaStore.MediaColumns.OWNER_PACKAGE_NAME + " = ?", new String[]{ctx.getPackageName()},
                 MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
             while (q != null && q.moveToNext()) {
                 Saved s = new Saved();
@@ -169,7 +169,7 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
             list.addView(UI.tv(ctx, "Файлы из этого списка Витрина удаляет сама через 3 суток.", 12.5f, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 4, 0, 4, 0));
         }
         if (!saved.isEmpty()) {
-            list.addView(sectionTitle("Сохранено в «Загрузки/Vitrina»", null, null));
+            list.addView(sectionTitle("Сохранено в «Загрузки»", null, null));
             for (Saved s : saved) list.addView(savedCard(s), UI.lp(UI.MATCH, UI.WRAP, 0, 0, 0, 10));
         }
     }

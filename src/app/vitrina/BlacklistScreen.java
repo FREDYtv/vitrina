@@ -154,7 +154,7 @@ public class BlacklistScreen extends Screen {
                             for (int i = Updates.current.size() - 1; i >= 0; i--) if (Updates.current.get(i).info.pkg.equals(r.pkg)) Updates.current.remove(i);
                             for (int i = Updates.skipped.size() - 1; i >= 0; i--) if (Updates.skipped.get(i).info.pkg.equals(r.pkg)) Updates.skipped.remove(i);
                             host.setBadge(Updates.updates.size());
-                            Updates.lastScan = 0;      // следующий заход на вкладку «Обновления» перечитает список, в том числе вернёт снятых
+                            Updates.persist();
                             render();
                         }
                     }), null);
@@ -170,7 +170,7 @@ public class BlacklistScreen extends Screen {
                                 .setPositiveButton("Очистить", new android.content.DialogInterface.OnClickListener() {
                                     @Override public void onClick(android.content.DialogInterface d, int w) {
                                         Prefs.clearBlacklist();
-                                        Updates.lastScan = 0;
+                                        host.toast("Чтобы вернуть приложения в список, нажмите «Обновить» на вкладке «Обновления»");
                                         render();
                                     }
                                 }).setNegativeButton("Отмена", null).show();

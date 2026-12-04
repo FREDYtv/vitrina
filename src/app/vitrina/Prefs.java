@@ -56,7 +56,8 @@ public class Prefs {
     /** Сбрасывает настройки внешнего вида, загрузки и каталога. История поиска и сетевая сессия не затрагиваются. */
     static void resetSettings() {
         sp.edit().remove("theme").remove("accent").remove("amoled").remove("auto").remove("wifi_only")
-                .remove("tv").remove("upd_all").remove("upd_src").remove("installer").remove("bg_hours").remove("img_mb").remove("show_recent").remove("show_favs").remove("two_rows").remove("check_start").remove("hist_on").apply();
+                .remove("tv").remove("upd_all").remove("upd_src").remove("installer").remove("bg_hours").remove("img_mb").remove("show_recent").remove("show_favs").remove("two_rows").remove("check_start").remove("hist_on")
+                .remove("saver").remove("apk_keep_h").remove("home_full").remove("shelves").remove("split_save").apply();
     }
 
     /** Период фоновой проверки обновлений в часах; 0 — выключено. */
@@ -108,7 +109,7 @@ public class Prefs {
         sp.edit().putString("ignored", android.text.TextUtils.join(",", s)).apply();
     }
 
-    /** Лимит дискового кэша картинок, МБ. */
+    /** Лимит дискового кеша картинок, МБ. */
     static int imgCacheMb() { return sp.getInt("img_mb", 50); }
     static void setImgCacheMb(int v) { sp.edit().putInt("img_mb", v).apply(); }
 
@@ -121,6 +122,26 @@ public class Prefs {
 
     /** Вкладка при запуске: -1 — та, что была открыта в прошлый раз; 0 — Главная; 1 — Обновления; 2 — Настройки. */
     static int startTab() { return sp.getInt("start_tab", -1); }
+
+    /** Экономия трафика: 0 — никогда, 1 — в платных сетях, 2 — всегда. */
+    static int dataSaver() { int v = sp.getInt("saver", 0); return v < 0 || v > 2 ? 0 : v; }
+    static void setDataSaver(int v) { sp.edit().putInt("saver", v).apply(); }
+
+    /** Сколько часов хранить скачанные APK в кеше Витрины; 0 — не хранить после установки. */
+    static int apkKeepHours() { return sp.getInt("apk_keep_h", 24); }
+    static void setApkKeepHours(int h) { sp.edit().putInt("apk_keep_h", h).apply(); }
+
+    /** Главная страница: true — с категориями и полками, false — только поиск. */
+    static boolean homeFull() { return sp.getBoolean("home_full", true); }
+    static void setHomeFull(boolean b) { sp.edit().putBoolean("home_full", b).apply(); }
+
+    /** Какие полки показывать на главной (битовая маска по номерам в HomeScreen.SHELVES). */
+    static int shelfMask() { return sp.getInt("shelves", HomeScreen.DEFAULT_MASK); }
+    static void setShelfMask(int m) { sp.edit().putInt("shelves", m).apply(); }
+
+    /** Как сохранять в «Загрузки» приложение из нескольких APK: 0 — одним файлом .apks, 1 — отдельными .apk. */
+    static int splitSave() { return sp.getInt("split_save", 0); }
+    static void setSplitSave(int v) { sp.edit().putInt("split_save", v).apply(); }
     static void setStartTab(int v) { sp.edit().putInt("start_tab", v).apply(); }
     static int lastTab() { return sp.getInt("tab", 0); }
     static void setLastTab(int v) { sp.edit().putInt("tab", v).apply(); }

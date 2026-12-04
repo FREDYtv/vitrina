@@ -48,7 +48,8 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
 
     @Override void onShow() {
         Installs.add(this);
-        Updates.scanIfStale(ctx);
+        if (Prefs.checkOnStart()) Updates.scanIfStale(ctx);   // выключено: проверяем только по кнопке, результат хранится между запусками
+        Installer.recoverStuck(ctx);
         render();
     }
 
@@ -76,7 +77,7 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
             status.setText("Проверяем установленные приложения: " + Updates.done + " из " + Updates.total
                     + (Updates.found > 0 ? " · найдено обновлений: " + Updates.found : ""));
         } else if (Updates.lastScan == 0) {
-            status.setText("Проверка ещё не выполнялась");
+            status.setText("Проверка ещё не выполнялась. Нажмите кнопку обновления, чтобы проверить");
         } else if (Updates.error != null) {
             status.setText("Не удалось проверить: " + Updates.error);
         } else if (Updates.total == 0) {
@@ -239,7 +240,7 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         });
     }
 
-    /** По одному запросу на приложение с обновлением, по очереди, не больше 40 за раз; результат кэшируется до перезапуска. */
+    /** По одному запросу на приложение с обновлением, по очереди, не больше 40 за раз; результат кешируется до перезапуска. */
     private void loadDetails() {
         if (Updates.detailsLoading) return;
         final java.util.List<Updates.Item> todo = new java.util.ArrayList<>();
@@ -284,6 +285,7 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
     private void doSkip(Updates.Item it) {
         Updates.removeUpdated(it.info.pkg);
         Updates.skipped.add(it);
+        Updates.persist();
         host.setBadge(Updates.updates.size());
         render();
     }

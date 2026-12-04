@@ -10,13 +10,22 @@ import android.widget.TextView;
 import java.util.List;
 
 public class HomeScreen extends Screen {
-    private static final String[][] SHELVES = {
-            {"Мессенджеры", "мессенджер"}, {"Банки и финансы", "банк"}, {"Видео и ТВ", "видео"},
-            {"Игры", "игра"}, {"Музыка", "музыка"}, {"Браузеры", "браузер"}, {"Карты и навигация", "карты"}};
+    /** Все доступные полки; какие из них показывать, выбирается в настройках. */
+    static final String[][] SHELVES = {
+            {"Мессенджеры", "мессенджер"}, {"Соцсети", "социальная сеть"}, {"Банки и финансы", "банк"},
+            {"Видео и ТВ", "видео"}, {"Игры", "игра"}, {"Музыка", "музыка"}, {"Браузеры", "браузер"},
+            {"Карты и навигация", "карты"}, {"Нейросети и ИИ", "нейросеть"}, {"Покупки и доставка", "доставка"},
+            {"Такси и транспорт", "такси"}, {"Образование", "обучение"}, {"Здоровье и фитнес", "фитнес"},
+            {"Фото и редакторы", "фоторедактор"}, {"Книги и чтение", "книги"}, {"Госуслуги и документы", "госуслуги"},
+            {"Погода", "погода"}, {"Офис и работа", "офис"}, {"Файлы и утилиты", "файловый менеджер"}};
+    /** По умолчанию: прежние семь полок плюс нейросети, покупки, образование и госуслуги. */
+    static final int DEFAULT_MASK = (1 << 0) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7)
+            | (1 << 8) | (1 << 9) | (1 << 11) | (1 << 15);
     private static final String[][] CATS = {
             {"Мессенджеры", "мессенджер"}, {"Соцсети", "социальная сеть"}, {"Банки", "банк"}, {"Игры", "игры"},
             {"Видео", "видео"}, {"Музыка", "музыка"}, {"Карты", "карты"}, {"Браузеры", "браузер"},
-            {"Покупки", "магазин"}, {"Образование", "обучение"}, {"Здоровье", "здоровье"}, {"Такси", "такси"}};
+            {"Покупки", "магазин"}, {"Образование", "обучение"}, {"Здоровье", "здоровье"}, {"Такси", "такси"},
+            {"Нейросети", "нейросеть"}, {"Госуслуги", "госуслуги"}, {"Фото", "фоторедактор"}, {"Книги", "книги"}};
 
     @Override int maxWidthDp() { return 1000; }
 
@@ -51,6 +60,7 @@ public class HomeScreen extends Screen {
         recentBox = UI.col(c);
         col.addView(recentBox);
 
+        if (Prefs.homeFull()) {
         col.addView(Comp.sectionTitle(c, "Категории", null, null));
         HorizontalScrollView hs = new HorizontalScrollView(c);
         hs.setHorizontalScrollBarEnabled(false);
@@ -64,7 +74,10 @@ public class HomeScreen extends Screen {
         hs.addView(chips);
         col.addView(hs);
 
-        for (final String[] sh : SHELVES) {
+        int mask = Prefs.shelfMask();
+        for (int si = 0; si < SHELVES.length; si++) {
+            if ((mask & (1 << si)) == 0) continue;
+            final String[] sh = SHELVES[si];
             col.addView(Comp.sectionTitle(c, sh[0], "Все", new Runnable() {
                 @Override public void run() { host.openSearch(sh[1]); }
             }));
@@ -73,6 +86,7 @@ public class HomeScreen extends Screen {
             slot.addView(st, new FrameLayout.LayoutParams(-1, UI.dp(130)));
             col.addView(slot);
             load(c, sh[1], slot, st);
+        }
         }
         return sv;
     }

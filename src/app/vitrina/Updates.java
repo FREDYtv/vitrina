@@ -139,6 +139,7 @@ public class Updates {
                         error = err;
                         lastScan = System.currentTimeMillis();
                         scanning = false;
+                        if (err == null) persist();
                         if (listener != null) listener.run();
                         List<Runnable> cbs = new ArrayList<>(doneCallbacks);
                         doneCallbacks.clear();
@@ -209,5 +210,85 @@ public class Updates {
 
     static void removeUpdated(String pkg) {
         for (int i = updates.size() - 1; i >= 0; i--) if (updates.get(i).info.pkg.equals(pkg)) updates.remove(i);
+        persist();
+    }
+
+    // ---------- результаты проверки запоминаются между запусками ----------
+    private static final String CACHE_FILE = "updates_cache.json";
+    private static boolean restored;
+
+    private static org.json.JSONArray itemsJson(List<Item> l) throws org.json.JSONException {
+        org.json.JSONArray a = new org.json.JSONArray();
+        for (Item it : l) {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("p", it.info.pkg); o.put("a", it.info.appId); o.put("n", it.info.name); o.put("ic", it.info.icon);
+            o.put("v", it.info.versionCode); o.put("w", it.info.whatsNew); o.put("ins", it.installed); o.put("insn", it.installedName);
+            a.put(o);
+        }
+        return a;
+    }
+
+    /** Сохраняет текущие списки в файл (в фоне). Вызывать из главного потока. */
+    static void persist() {
+        if (App.inst == null || lastScan == 0) return;
+        final String json;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("t", lastScan); o.put("total", total);
+            o.put("u", itemsJson(updates)); o.put("c", itemsJson(current)); o.put("s", itemsJson(skipped));
+            json = o.toString();
+        } catch (Throwable t) { return; }
+        final java.io.File f = new java.io.File(App.inst.getFilesDir(), CACHE_FILE);
+        App.io.execute(new Runnable() {
+            @Override public void run() {
+                try (java.io.FileOutputStream os = new java.io.FileOutputStream(f)) { os.write(json.getBytes("UTF-8")); }
+                catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    private static void readItems(Context c, org.json.JSONArray a, Set<String> black, boolean checkVersion, List<Item> out, List<Item> toCurrent) {
+        if (a == null) return;
+        for (int i = 0; i < a.length(); i++) {
+            org.json.JSONObject o = a.optJSONObject(i);
+            if (o == null) continue;
+            String pkg = o.optString("p");
+            if (pkg.isEmpty() || black.contains(pkg)) continue;
+            long ins = Util.installedVersion(c, pkg);
+            if (ins < 0) continue;                                   // приложение удалили
+            Item it = new Item();
+            Models.Info n = new Models.Info();
+            n.pkg = pkg; n.appId = o.optLong("a"); n.name = o.optString("n"); n.icon = o.optString("ic");
+            n.versionCode = o.optLong("v"); n.whatsNew = o.optString("w");
+            it.info = n; it.installed = ins; it.installedName = Util.installedVersionName(c, pkg);
+            if (checkVersion && n.versionCode > 0 && ins >= n.versionCode) toCurrent.add(it); else out.add(it);
+        }
+    }
+
+    /** Поднимает сохранённые результаты прошлой проверки, сверяя их с тем, что установлено сейчас. */
+    static synchronized void restore(Context c) {
+        if (restored) return;
+        restored = true;
+        try {
+            java.io.File f = new java.io.File(c.getFilesDir(), CACHE_FILE);
+            if (!f.isFile()) return;
+            byte[] b = new byte[(int) f.length()];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                int off = 0, n;
+                while (off < b.length && (n = in.read(b, off, b.length - off)) > 0) off += n;
+            }
+            org.json.JSONObject o = new org.json.JSONObject(new String(b, "UTF-8"));
+            Set<String> black = Prefs.blacklist();
+            List<Item> u = new ArrayList<>(), cu = new ArrayList<>(), sk = new ArrayList<>(), moved = new ArrayList<>();
+            readItems(c, o.optJSONArray("u"), black, true, u, moved);
+            readItems(c, o.optJSONArray("c"), black, false, cu, moved);
+            readItems(c, o.optJSONArray("s"), black, false, sk, moved);
+            cu.addAll(moved);
+            updates.clear(); updates.addAll(u);
+            current.clear(); current.addAll(cu);
+            skipped.clear(); skipped.addAll(sk);
+            total = o.optInt("total");
+            lastScan = o.optLong("t");
+        } catch (Throwable ignored) { }
     }
 }

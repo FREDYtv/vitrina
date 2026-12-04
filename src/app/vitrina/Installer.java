@@ -16,12 +16,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class Installer {
-    static final String CH_DL = "downloads", CH_INST = "install", CH_UPD = "updates";
+    static final String CH_DL = "downloads", CH_INST = "install", CH_DONE = "installed", CH_UPD = "updates";
 
     static void ensureChannels(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CH_DL, "Загрузки", NotificationManager.IMPORTANCE_LOW));
         nm.createNotificationChannel(new NotificationChannel(CH_INST, "Установка", NotificationManager.IMPORTANCE_DEFAULT));
+        nm.createNotificationChannel(new NotificationChannel(CH_DONE, "Установлено", NotificationManager.IMPORTANCE_DEFAULT));
         nm.createNotificationChannel(new NotificationChannel(CH_UPD, "Обновления приложений", NotificationManager.IMPORTANCE_DEFAULT));
     }
 
@@ -31,10 +32,43 @@ public class Installer {
     static void cleanOldPackages(final Context c) {
         App.io.execute(new Runnable() {
             @Override public void run() {
+                int keep = Prefs.apkKeepHours();
+                long age = keep > 0 ? keep * 3600L * 1000 : 3L * 24 * 3600 * 1000;
                 File[] dirs = new File(c.getCacheDir(), "packages").listFiles();
-                if (dirs == null) return;
-                long limit = System.currentTimeMillis() - 3L * 24 * 3600 * 1000;
-                for (File d : dirs) if (d.lastModified() < limit) deleteRec(d);
+                long limit = System.currentTimeMillis() - age;
+                if (dirs != null) for (File d : dirs) if (d.lastModified() < limit) deleteRec(d);
+                ApkCache.trim(c);
+            }
+        });
+    }
+
+    /**
+     * Если пользователь закрыл системный диалог установки, а «Витрина» об этом не узнала, кнопка остаётся
+     * в положении «Установка». Сверяем состояние с системой: когда сессии уже нет, возвращаем кнопку.
+     */
+    static void recoverStuck(final Context c) {
+        final List<String> pk = Installs.installing();
+        if (pk.isEmpty()) return;
+        App.io.execute(new Runnable() {
+            @Override public void run() {
+                final PackageInstaller pi = c.getPackageManager().getPackageInstaller();
+                for (final String pkg : pk) {
+                    Integer id = Installs.sessionOf(pkg);
+                    if (id == null) continue;                    // режим Intent или подготовка — сессии нет
+                    boolean alive;
+                    try { alive = pi.getSessionInfo(id) != null; } catch (Throwable t) { continue; }
+                    if (alive) continue;
+                    App.main.post(new Runnable() {
+                        @Override public void run() {
+                            if (Installs.get(pkg).kind != Installs.INSTALLING) return;
+                            Installs.clearSession(pkg);
+                            try { c.getSystemService(NotificationManager.class).cancel(pkg.hashCode()); } catch (Throwable ignored) { }
+                            List<File> files = listFiles(c, pkg);
+                            if (files.isEmpty()) Installs.set(pkg, new Installs.St(Installs.IDLE));
+                            else { Installs.putReady(pkg, files); Installs.set(pkg, new Installs.St(Installs.READY)); }
+                        }
+                    });
+                }
             }
         });
     }
@@ -54,6 +88,7 @@ public class Installer {
         PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         p.setAppPackageName(pkg);
         int id = pi.createSession(p);
+        Installs.setSession(pkg, id);
         PackageInstaller.Session s = pi.openSession(id);
         try {
             int n = 0;
@@ -123,11 +158,20 @@ public class Installer {
     }
 
     static void notifyAction(Context c, String pkg, String label, String text, Intent target) {
+        notifyOn(c, CH_INST, pkg, label, text, target);
+    }
+
+    /** Уведомление «Установлено» живёт в своём канале, отдельно от запросов подтверждения установки. */
+    static void notifyDone(Context c, String pkg, String label, String text, Intent target) {
+        notifyOn(c, CH_DONE, pkg, label, text, target);
+    }
+
+    private static void notifyOn(Context c, String channel, String pkg, String label, String text, Intent target) {
         try {
             ensureChannels(c);
             PendingIntent pi = PendingIntent.getActivity(c, pkg.hashCode(), target,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            Notification n = new Notification.Builder(c, CH_INST)
+            Notification n = new Notification.Builder(c, channel)
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
                     .setContentTitle(label).setContentText(text)
                     .setContentIntent(pi).setAutoCancel(true).build();

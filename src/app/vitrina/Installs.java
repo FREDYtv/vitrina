@@ -54,6 +54,18 @@ public class Installs {
     static boolean isCancelled(String pkg) { return cancelled.contains(pkg); }
     static void clearCancel(String pkg) { cancelled.remove(pkg); }
 
+    private static final Map<String, Integer> sessions = new ConcurrentHashMap<>();
+    static void setSession(String pkg, int id) { sessions.put(pkg, id); }
+    static Integer sessionOf(String pkg) { return sessions.get(pkg); }
+    static void clearSession(String pkg) { sessions.remove(pkg); }
+
+    /** Пакеты, у которых сейчас висит состояние «Установка» (вызывать из главного потока). */
+    static List<String> installing() {
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<String, St> e : states.entrySet()) if (e.getValue().kind == INSTALLING) out.add(e.getKey());
+        return out;
+    }
+
     static void putReady(String pkg, List<File> files) { ready.put(pkg, files); }
     static List<File> takeReady(String pkg) { return ready.remove(pkg); }
 }

@@ -73,6 +73,34 @@ public class SettingsScreen extends Screen {
                         }).show();
             }
         });
+        Cards.row(c, look, Icons.HOME, "Полная главная страница", "Выключите, чтобы оставить только поиск: без категорий и полок",
+                Cards.toggle(c, Prefs.homeFull(), new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                        if (on != Prefs.homeFull()) { Prefs.setHomeFull(on); host.restartTheme(); }
+                    }
+                }), null);
+        if (Prefs.homeFull()) {
+            Cards.row(c, look, Icons.LIST, "Полки на главной", "Нейросети, покупки, образование и другие подборки",
+                    Cards.value(c, Integer.bitCount(Prefs.shelfMask()) + " из " + HomeScreen.SHELVES.length), new Runnable() {
+                        @Override public void run() {
+                            final String[] names = new String[HomeScreen.SHELVES.length];
+                            final boolean[] on = new boolean[names.length];
+                            final int before = Prefs.shelfMask();
+                            for (int i = 0; i < names.length; i++) { names[i] = HomeScreen.SHELVES[i][0]; on[i] = (before & (1 << i)) != 0; }
+                            new AlertDialog.Builder(ctx).setTitle("Полки на главной")
+                                    .setMultiChoiceItems(names, on, new DialogInterface.OnMultiChoiceClickListener() {
+                                        @Override public void onClick(DialogInterface d, int which, boolean checked) { on[which] = checked; }
+                                    })
+                                    .setPositiveButton("Готово", new DialogInterface.OnClickListener() {
+                                        @Override public void onClick(DialogInterface d, int w) {
+                                            int m = 0;
+                                            for (int i = 0; i < on.length; i++) if (on[i]) m |= 1 << i;
+                                            if (m != before) { Prefs.setShelfMask(m); host.restartTheme(); }
+                                        }
+                                    }).setNegativeButton("Отмена", null).show();
+                        }
+                    });
+        }
         addAccent(look);
         Cards.row(c, look, Icons.MOON, "Чёрная тема (AMOLED)", "Чистый чёрный фон в тёмной теме — экономит заряд на OLED-экранах",
                 Cards.toggle(c, Prefs.amoled(), new CompoundButton.OnCheckedChangeListener() {
@@ -112,6 +140,35 @@ public class SettingsScreen extends Screen {
                 Cards.toggle(c, Prefs.wifiOnly(), new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setWifiOnly(on); UpdateJob.schedule(ctx, true); }
                 }), null);
+        final String[] keepLabels = {"Не хранить", "3 часа", "Сутки", "3 суток", "Неделя"};
+        final int[] keepHours = {0, 3, 24, 72, 168};
+        int keepIdx = 2;
+        for (int i = 0; i < keepHours.length; i++) if (keepHours[i] == Prefs.apkKeepHours()) keepIdx = i;
+        final int keepSel = keepIdx;
+        Cards.row(c, dl, Icons.LIST, "Хранить скачанные APK", "Если нужная версия уже есть в кеше, повторно она не скачивается",
+                Cards.value(c, keepLabels[keepIdx]), new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(ctx).setTitle("Хранить скачанные APK")
+                                .setSingleChoiceItems(keepLabels, keepSel, new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int which) {
+                                        d.dismiss();
+                                        Prefs.setApkKeepHours(keepHours[which]);
+                                        if (keepHours[which] == 0) ApkCache.clear(ctx); else ApkCache.trim(ctx);
+                                        render();
+                                    }
+                                }).show();
+                    }
+                });
+        final String[] splitLabels = {"Одним файлом .apks", "Отдельными .apk"};
+        Cards.row(c, dl, Icons.LIST, "Сохранение в «Загрузки»", "Приложение из одного APK всегда сохраняется как .apk. Если частей несколько (splits), выберите формат",
+                Cards.value(c, splitLabels[Prefs.splitSave() == 1 ? 1 : 0]), new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(ctx).setTitle("Приложение из нескольких APK")
+                                .setSingleChoiceItems(splitLabels, Prefs.splitSave() == 1 ? 1 : 0, new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setSplitSave(which); render(); }
+                                }).show();
+                    }
+                });
         final String[] modes = {"Сессия (рекомендуется)", "Системный установщик (Intent)"};
         Cards.row(c, dl, Icons.UPDATE, "Установщик", "Если есть проблемы при установке приложений. Режим Intent не поддерживает приложения из нескольких файлов — для них используется сессия",
                 Cards.value(c, Prefs.installerMode() == 1 ? "Intent" : "Session"), new Runnable() {
@@ -158,8 +215,8 @@ public class SettingsScreen extends Screen {
                                 }).show();
             }
         });
-        final String[] bgLabels = {"Выкл", "Каждые 6 ч", "Каждые 12 ч", "Раз в сутки"};
-        final int[] bgHours = {0, 6, 12, 24};
+        final String[] bgLabels = {"Выкл", "Каждые 6 ч", "Каждые 12 ч", "Раз в сутки", "Раз в неделю"};
+        final int[] bgHours = {0, 6, 12, 24, 168};
         int bgIdx = 2;
         for (int i = 0; i < bgHours.length; i++) if (bgHours[i] == Prefs.bgHours()) bgIdx = i;
         final int bgSel = bgIdx;
@@ -177,7 +234,7 @@ public class SettingsScreen extends Screen {
                                 }).show();
                     }
                 });
-        Cards.row(c, cat, Icons.REFRESH, "Проверять обновления при запуске", "Фоновая сверка установленных приложений сразу после открытия",
+        Cards.row(c, cat, Icons.REFRESH, "Проверять обновления автоматически", "При запуске и при открытии вкладки «Обновления». Выключено: только по кнопке на вкладке, результат запоминается",
                 Cards.toggle(c, Prefs.checkOnStart(), new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setCheckOnStart(on); }
                 }), null);
@@ -240,14 +297,24 @@ public class SettingsScreen extends Screen {
         Cards.row(c, data, Icons.CLOSE, "Очистить историю поиска", null, Cards.value(c, Prefs.history().size() + " запр."), new Runnable() {
             @Override public void run() { Prefs.clearHistory(); host.toast("История очищена"); render(); }
         });
+        final String[] saverLabels = {"Никогда", "В платных сетях", "Всегда"};
+        Cards.row(c, data, Icons.WIFI, "Экономия трафика", "Не загружать превью скриншотов: вместо них серые прямоугольники. Нажатие откроет скриншот на весь экран и загрузит его",
+                Cards.value(c, saverLabels[Prefs.dataSaver()]), new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(ctx).setTitle("Экономия трафика")
+                                .setSingleChoiceItems(saverLabels, Prefs.dataSaver(), new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setDataSaver(which); render(); }
+                                }).show();
+                    }
+                });
         final int[] mbs = {25, 50, 100, 250, 500};
-        Cards.row(c, data, Icons.LIST, "Лимит кэша изображений", "Когда кэш превышает лимит, самые давние картинки удаляются сами",
+        Cards.row(c, data, Icons.LIST, "Лимит кеша изображений", "Когда кеш превышает лимит, самые давние картинки удаляются сами",
                 Cards.value(c, Prefs.imgCacheMb() + " МБ"), new Runnable() {
                     @Override public void run() {
                         String[] names = new String[mbs.length];
                         int sel = 1;
                         for (int i = 0; i < mbs.length; i++) { names[i] = mbs[i] + " МБ"; if (mbs[i] == Prefs.imgCacheMb()) sel = i; }
-                        new AlertDialog.Builder(ctx).setTitle("Лимит кэша изображений")
+                        new AlertDialog.Builder(ctx).setTitle("Лимит кеша изображений")
                                 .setSingleChoiceItems(names, sel, new DialogInterface.OnClickListener() {
                                     @Override public void onClick(DialogInterface d, int which) {
                                         d.dismiss();
@@ -258,8 +325,8 @@ public class SettingsScreen extends Screen {
                                 }).show();
                     }
                 });
-        Cards.row(c, data, Icons.TRASH, "Кэш изображений", "Иконки и скриншоты", Cards.value(c, Util.size(Img.cacheSize())), new Runnable() {
-            @Override public void run() { Img.clearCache(); host.toast("Кэш очищен"); render(); }
+        Cards.row(c, data, Icons.TRASH, "Кеш изображений", "Иконки и скриншоты", Cards.value(c, Util.size(Img.cacheSize())), new Runnable() {
+            @Override public void run() { Img.clearCache(); host.toast("Кеш очищен"); render(); }
         });
         Cards.row(c, data, Icons.REFRESH, "Сбросить сетевую сессию",
                 "Новый идентификатор устройства и подпись запросов. Помогает, если RuStore отклоняет запросы", Cards.chevron(c), new Runnable() {

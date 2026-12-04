@@ -57,6 +57,19 @@ public class Img {
         });
     }
 
+    /** Экономия трафика включена прямо сейчас: режим «Всегда» либо «В платных сетях» и сеть платная. */
+    static boolean saving() {
+        int m = Prefs.dataSaver();
+        return m == 2 || (m == 1 && Util.isMetered(App.inst));
+    }
+
+    private static boolean onDisk(String url, int kind) {
+        try {
+            File f = new File(dir(), hash(url) + "_" + kind + ".w");
+            return f.exists() && f.length() > 0;
+        } catch (Throwable t) { return false; }
+    }
+
     static void icon(ImageView v, String url) { load(v, url, ICON); }
     static void shot(ImageView v, String url) { load(v, url, SHOT); }
     static void full(ImageView v, String url) { load(v, url, FULL); }
@@ -71,6 +84,7 @@ public class Img {
         pool.execute(new Runnable() {
             @Override public void run() {
                 if (!url.equals(v.getTag())) return;       // вью уже переиспользовано под другую картинку
+                if (kind == SHOT && saving() && !onDisk(url, kind)) return;   // экономия трафика: остаётся серый прямоугольник, по нажатию скриншот откроется на весь экран
                 final Bitmap b = fetch(url, kind);
                 if (b == null) return;
                 mem.put(key, b);

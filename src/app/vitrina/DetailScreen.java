@@ -291,7 +291,7 @@ public class DetailScreen extends Screen implements Installs.Listener {
         if (!info.company.isEmpty()) addKv(kv, "Разработчик", info.company);
         if (!info.cats.isEmpty()) addKv(kv, "Категории", android.text.TextUtils.join(", ", info.cats));
         addKv(kv, "Пакет", info.pkg);
-        addKv(kv, "Скачивается из", "Каталог RuStore (файл, опубликованный в RuStore разработчиком приложения)");
+        addKv(kv, "Скачивается из", info.company.isEmpty() ? "Каталог RuStore" : "Каталог RuStore, файл загрузил «" + info.company + "»");
         if (Util.installedVersion(c, pkg) > 0) {
             try { addKv(kv, "Установлено из", Updates.sourceName(Updates.source(c.getPackageManager(), pkg))); }
             catch (Throwable ignored) { }
@@ -440,7 +440,7 @@ public class DetailScreen extends Screen implements Installs.Listener {
                 }
             }));
         } else if (st.kind == Installs.READY) {
-            // файл уже скачан в кэш Витрины: показываем, где он лежит
+            // файл уже скачан в кеш Витрины: показываем, где он лежит
             actionBox.addView(actionLink("Файлы загрузок", new Runnable() {
                 @Override public void run() { host.push(new DownloadsScreen()); }
             }));

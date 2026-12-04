@@ -6,7 +6,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
-/** Учёт и очистка дискового кэша картинок: файлы *.w, лимит в байтах, удаляем самые давние. */
+/** Учёт и очистка дискового кеша картинок: файлы *.w, лимит в байтах, удаляем самые давние. */
 final class CacheTrim {
     private CacheTrim() { }
 

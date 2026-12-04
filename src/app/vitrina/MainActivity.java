@@ -61,6 +61,7 @@ public class MainActivity extends Activity implements Host {
         }
         setContentView(root);
 
+        Updates.restore(this);     // результаты прошлой проверки (список обновлений) не пропадают при перезапуске
         Updates.listener = new Runnable() {
             @Override public void run() {
                 setBadge(Updates.updates.size());
@@ -111,8 +112,8 @@ public class MainActivity extends Activity implements Host {
         nav.setBackgroundColor(T.surface);
         if (railMode) { nav.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL); nav.setPadding(0, UI.dp(20), 0, UI.dp(8)); }
         else nav.setPadding(0, UI.dp(6), 0, UI.dp(6));
-        String[] names = {"Главная", "Обновления", "Настройки"};
-        int[] icons = {Icons.HOME, Icons.UPDATE, Icons.SETTINGS};
+        String[] names = {Prefs.homeFull() ? "Главная" : "Поиск", "Обновления", "Настройки"};
+        int[] icons = {Prefs.homeFull() ? Icons.HOME : Icons.SEARCH, Icons.UPDATE, Icons.SETTINGS};
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             LinearLayout item = UI.col(this);
@@ -309,6 +310,7 @@ public class MainActivity extends Activity implements Host {
 
     @Override protected void onResume() {
         super.onResume();
+        Installer.recoverStuck(this);   // кнопка «Установка» не должна зависать, если диалог закрыли
         Screen t = top();
         if (t != null && cur >= 0) t.onShow();
     }
