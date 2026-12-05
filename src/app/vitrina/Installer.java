@@ -42,6 +42,23 @@ public class Installer {
         });
     }
 
+    private static android.graphics.Bitmap largeIcon;
+
+    /** Полноцветная иконка Витрины для уведомлений (маленький значок система рисует одним цветом). */
+    static android.graphics.Bitmap largeIcon(Context c) {
+        if (largeIcon == null) {
+            try {
+                // рисуем саму иконку приложения (адаптивную), ту же, что в лаунчере
+                android.graphics.drawable.Drawable ic = c.getDrawable(R.mipmap.ic_launcher);
+                android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(192, 192, android.graphics.Bitmap.Config.ARGB_8888);
+                ic.setBounds(0, 0, 192, 192);
+                ic.draw(new android.graphics.Canvas(b));
+                largeIcon = b;
+            } catch (Throwable ignored) { }
+        }
+        return largeIcon;
+    }
+
     /**
      * Если пользователь закрыл системный диалог установки, а «Витрина» об этом не узнала, кнопка остаётся
      * в положении «Установка». Сверяем состояние с системой: когда сессии уже нет, возвращаем кнопку.
@@ -172,7 +189,7 @@ public class Installer {
             PendingIntent pi = PendingIntent.getActivity(c, pkg.hashCode(), target,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             Notification n = new Notification.Builder(c, channel)
-                    .setSmallIcon(R.drawable.ic_stat).setColor(0xFF0A6EFF)
+                    .setSmallIcon(R.drawable.ic_stat).setColor(0xFF0A6EFF).setLargeIcon(largeIcon(c))
                     .setContentTitle(label).setContentText(text)
                     .setContentIntent(pi).setAutoCancel(true).build();
             c.getSystemService(NotificationManager.class).notify(pkg.hashCode(), n);

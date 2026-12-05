@@ -378,7 +378,7 @@ public class DownloadService extends Service {
         String text = pct >= 0 ? "Загрузка: " + pct + "%" : "Подготовка…";
         if (queued > 0) text += "  ·  в очереди: " + queued;
         return new Notification.Builder(this, Installer.CH_DL)
-                .setSmallIcon(R.drawable.ic_stat).setColor(0xFF0A6EFF)
+                .setSmallIcon(R.drawable.ic_stat).setColor(0xFF0A6EFF).setLargeIcon(Installer.largeIcon(this))
                 .setContentTitle(label).setContentText(text)
                 .setOngoing(true).setOnlyAlertOnce(true)
                 .setProgress(100, Math.max(pct, 0), pct < 0)

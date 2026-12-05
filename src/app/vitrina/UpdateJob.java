@@ -69,7 +69,7 @@ public class UpdateJob extends JobService {
                     new Intent(c, MainActivity.class).putExtra("open_tab", 1).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             Notification n = new Notification.Builder(c, Installer.CH_UPD)
-                    .setSmallIcon(R.drawable.ic_stat).setColor(0xFF0A6EFF)
+                    .setSmallIcon(R.drawable.ic_stat).setColor(0xFF0A6EFF).setLargeIcon(Installer.largeIcon(c))
                     .setContentTitle("Доступны обновления: " + Updates.updates.size())
                     .setContentText(names.toString())
                     .setContentIntent(pi).setAutoCancel(true).build();
