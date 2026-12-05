@@ -172,7 +172,7 @@ public class Installer {
             PendingIntent pi = PendingIntent.getActivity(c, pkg.hashCode(), target,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             Notification n = new Notification.Builder(c, channel)
-                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setSmallIcon(R.drawable.ic_stat)
                     .setContentTitle(label).setContentText(text)
                     .setContentIntent(pi).setAutoCancel(true).build();
             c.getSystemService(NotificationManager.class).notify(pkg.hashCode(), n);
