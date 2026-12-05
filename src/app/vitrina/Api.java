@@ -81,8 +81,29 @@ public class Api {
         int dpi = App.inst.getResources().getDisplayMetrics().densityDpi;
         StringBuilder abis = new StringBuilder();
         for (String a : Build.SUPPORTED_ABIS) { if (abis.length() > 0) abis.append(','); abis.append('"').append(a).append('"'); }
-        String req = "{\"appId\":" + appId + ",\"firstInstall\":" + firstInstall + ",\"screenDensity\":" + dpi
-                + ",\"sdkVersion\":" + Build.VERSION.SDK_INT + ",\"withoutSplits\":false,\"supportedAbis\":[" + abis + "]}";
+        IOException err = null;
+        // По умолчанию просим универсальный APK: он ставится на любое устройство и сохраняется одним файлом .apk.
+        // Набор частей под архитектуру (splits) меньше по размеру, но у части приложений не устанавливается.
+        if (Prefs.pkgMode() == 0) {
+            try {
+                List<Models.Link> l = fetchLinks(request(appId, firstInstall, dpi, abis, true));
+                if (!l.isEmpty()) return l;
+            } catch (IOException e) { err = e; }
+        }
+        try {
+            List<Models.Link> l = fetchLinks(request(appId, firstInstall, dpi, abis, false));
+            if (!l.isEmpty()) return l;
+        } catch (IOException e) { if (err == null) err = e; }
+        if (err != null) throw err;
+        throw new IOException("RuStore не отдал ссылку на скачивание");
+    }
+
+    private static String request(long appId, boolean firstInstall, int dpi, StringBuilder abis, boolean withoutSplits) {
+        return "{\"appId\":" + appId + ",\"firstInstall\":" + firstInstall + ",\"screenDensity\":" + dpi
+                + ",\"sdkVersion\":" + Build.VERSION.SDK_INT + ",\"withoutSplits\":" + withoutSplits + ",\"supportedAbis\":[" + abis + "]}";
+    }
+
+    private static List<Models.Link> fetchLinks(String req) throws IOException {
         IOException err = null;
         try {
             List<Models.Link> l = parseLinks(Http.apiPost("v3/showcase/apps/download-link", req));
@@ -93,7 +114,7 @@ public class Api {
             if (!l.isEmpty()) return l;
         } catch (IOException e) { if (err == null) err = e; }
         if (err != null) throw err;
-        throw new IOException("RuStore не отдал ссылку на скачивание");
+        return new ArrayList<>();
     }
 
     /** Гистограмма оценок: сколько пользователей поставили 1…5 звёзд. */

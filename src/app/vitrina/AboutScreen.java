@@ -33,7 +33,7 @@ public class AboutScreen extends Screen {
         hero.setPadding(UI.dp(24), UI.dp(8), UI.dp(24), UI.dp(8));
         FrameLayout tile = new FrameLayout(c);
         android.graphics.drawable.GradientDrawable tileBg = new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xFF42A0FF, 0xFF0840D6});
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xFF0E93FF, 0xFF0044F0});
         tileBg.setCornerRadius(UI.dp(28));
         tile.setBackground(tileBg);
         UI.roundClip(tile, 28);

@@ -165,6 +165,16 @@ public class SettingsScreen extends Screen {
                 @Override public void run() { ApkCache.clear(ctx); host.toast("Кеш APK очищен"); render(); }
             });
         }
+        final String[] pkgLabels = {"Универсальный APK", "По архитектуре (splits)"};
+        Cards.row(c, dl, Icons.LIST, "Тип пакета", "Универсальный больше по размеру, но ставится на любые устройства и сохраняется одним .apk. «По архитектуре» экономит трафик, но у части приложений не устанавливается",
+                Cards.value(c, pkgLabels[Prefs.pkgMode()]), new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(ctx).setTitle("Тип пакета")
+                                .setSingleChoiceItems(pkgLabels, Prefs.pkgMode(), new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setPkgMode(which); render(); }
+                                }).show();
+                    }
+                });
         final String[] splitLabels = {"Одним файлом .apks", "Отдельными .apk"};   // по умолчанию — отдельными .apk
         Cards.row(c, dl, Icons.LIST, "Сохранение в «Загрузки»", "Приложение из одного APK всегда сохраняется как .apk. Если частей несколько (splits), выберите формат",
                 Cards.value(c, splitLabels[Prefs.splitSave() == 1 ? 1 : 0]), new Runnable() {

@@ -228,7 +228,15 @@ public class DownloadService extends Service {
      * Копирует APK прямо в «Загрузки» через MediaStore, без вложенной папки. Одно приложение — один .apk;
      * приложение из нескольких частей (splits) упаковывается в .apks или, по настройке, сохраняется отдельными .apk.
      */
-    private String saveToDownloads(List<File> apks, String label, String ver) throws IOException {
+    private String saveToDownloads(List<File> all, String label, String ver) throws IOException {
+        // В архиве RuStore бывает готовый универсальный APK («UNIVERSAL_APK_…»): как раз его отдают другие клиенты.
+        // Если он есть, сохраняем только его, одним файлом .apk, а не весь набор частей.
+        List<File> apks = all;
+        if (all.size() > 1) {
+            for (File f : all) {
+                if (f.getName().toLowerCase().contains("universal")) { apks = new ArrayList<>(); apks.add(f); break; }
+            }
+        }
         String base = label.replaceAll("[\\\\/:*?\"<>|\\s]+", "_");
         if (base.length() > 60) base = base.substring(0, 60);
         String v = ver.replaceAll("[^0-9A-Za-z._-]", "");

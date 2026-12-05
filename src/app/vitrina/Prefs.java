@@ -57,7 +57,7 @@ public class Prefs {
     static void resetSettings() {
         sp.edit().remove("theme").remove("accent").remove("amoled").remove("auto").remove("wifi_only")
                 .remove("tv").remove("upd_all").remove("upd_src").remove("installer").remove("bg_hours").remove("img_mb").remove("show_recent").remove("show_favs").remove("two_rows").remove("check_start").remove("hist_on")
-                .remove("saver").remove("apk_keep_h").remove("home_full").remove("shelves").remove("split_save").apply();
+                .remove("saver").remove("apk_keep_h").remove("home_full").remove("shelves").remove("split_save").remove("pkg_mode").apply();
     }
 
     /** Период фоновой проверки обновлений в часах; 0 — выключено. */
@@ -138,6 +138,10 @@ public class Prefs {
     /** Какие полки показывать на главной (битовая маска по номерам в HomeScreen.SHELVES). */
     static int shelfMask() { return sp.getInt("shelves", HomeScreen.DEFAULT_MASK); }
     static void setShelfMask(int m) { sp.edit().putInt("shelves", m).apply(); }
+
+    /** Тип скачиваемого пакета: 0 (по умолчанию) — универсальный APK, 1 — набор частей под архитектуру и экран (splits). */
+    static int pkgMode() { return sp.getInt("pkg_mode", 0) == 1 ? 1 : 0; }
+    static void setPkgMode(int v) { sp.edit().putInt("pkg_mode", v).apply(); }
 
     /** Как сохранять в «Загрузки» приложение из нескольких APK: 1 (по умолчанию) — отдельными .apk, 0 — одним файлом .apks. */
     static int splitSave() { return sp.getInt("split_save", 1); }
