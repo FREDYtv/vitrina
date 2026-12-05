@@ -57,7 +57,7 @@ public class Prefs {
     static void resetSettings() {
         sp.edit().remove("theme").remove("accent").remove("amoled").remove("auto").remove("wifi_only")
                 .remove("tv").remove("upd_all").remove("upd_src").remove("installer").remove("bg_hours").remove("img_mb").remove("show_recent").remove("show_favs").remove("two_rows").remove("check_start").remove("hist_on")
-                .remove("saver").remove("apk_keep_h").remove("home_full").remove("shelves").remove("split_save").remove("pkg_mode").apply();
+                .remove("saver").remove("apk_keep_h").remove("home_full").remove("shelves").remove("split_save").remove("pkg_mode").remove("search_bottom").apply();
     }
 
     /** Период фоновой проверки обновлений в часах; 0 — выключено. */
@@ -130,6 +130,10 @@ public class Prefs {
     /** Сколько часов хранить скачанные APK в кеше Витрины; 0 — не хранить после установки. */
     static int apkKeepHours() { return sp.getInt("apk_keep_h", 24); }
     static void setApkKeepHours(int h) { sp.edit().putInt("apk_keep_h", h).apply(); }
+
+    /** Строка поиска у нижнего края экрана (под большим пальцем). */
+    static boolean searchBottom() { return sp.getBoolean("search_bottom", false); }
+    static void setSearchBottom(boolean b) { sp.edit().putBoolean("search_bottom", b).apply(); }
 
     /** Главная страница: true — с категориями и полками, false — только поиск. */
     static boolean homeFull() { return sp.getBoolean("home_full", true); }

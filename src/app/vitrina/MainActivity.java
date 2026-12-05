@@ -174,7 +174,7 @@ public class MainActivity extends Activity implements Host {
     }
 
     private Screen makeTab(int i) {
-        if (i == 0) return new HomeScreen();
+        if (i == 0) return Prefs.homeFull() ? new HomeScreen() : new SearchScreen("", true);
         if (i == 1) return new UpdatesScreen();
         return new SettingsScreen();
     }

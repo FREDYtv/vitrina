@@ -79,6 +79,12 @@ public class SettingsScreen extends Screen {
                         if (on != Prefs.homeFull()) { Prefs.setHomeFull(on); host.restartTheme(); }
                     }
                 }), null);
+        Cards.row(c, look, Icons.SEARCH, "Поле поиска внизу", "Строка ввода у нижнего края экрана, под большим пальцем. При открытии курсор сразу встаёт в поле",
+                Cards.toggle(c, Prefs.searchBottom(), new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                        if (on != Prefs.searchBottom()) { Prefs.setSearchBottom(on); host.restartTheme(); }
+                    }
+                }), null);
         if (Prefs.homeFull()) {
             Cards.row(c, look, Icons.LIST, "Полки на главной", "Нейросети, покупки, образование и другие подборки",
                     Cards.value(c, Integer.bitCount(Prefs.shelfMask()) + " из " + HomeScreen.SHELVES.length), new Runnable() {

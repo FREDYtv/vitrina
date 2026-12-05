@@ -34,17 +34,21 @@ public class SearchScreen extends Screen {
     private String query = "";
     private Runnable debounce;
 
-    SearchScreen(String q) { initial = q == null ? "" : q; }
+    private final boolean embedded;      // поиск как вкладка (главная выключена): без кнопок «назад» и «домой»
+
+    SearchScreen(String q) { this(q, false); }
+    SearchScreen(String q, boolean embedded) { initial = q == null ? "" : q; this.embedded = embedded; }
 
     @Override View build(final Context c) {
         LinearLayout root = UI.col(c);
 
         LinearLayout bar = UI.row(c);
-        bar.setPadding(UI.dp(4), UI.dp(4), UI.dp(12), UI.dp(4));
+        final boolean bottom = Prefs.searchBottom();
+        bar.setPadding(UI.dp(embedded ? 12 : 4), UI.dp(4), UI.dp(12), UI.dp(bottom ? 8 : 4));
         View backBtn = UI.iconBtn(c, Icons.BACK, T.text, new View.OnClickListener() {
             @Override public void onClick(View v) { Util.hideKeyboard(v); host.pop(); }
         });
-        bar.addView(backBtn);
+        if (!embedded) bar.addView(backBtn);
         LinearLayout field = UI.row(c);
         field.setBackground(UI.shape(T.surface2, 14));
         field.setPadding(UI.dp(14), 0, UI.dp(4), 0);
@@ -72,9 +76,11 @@ public class SearchScreen extends Screen {
         field.addView(clearBtn);
         bar.addView(field, UI.lp(0, 48, 0, 0, 0, 0));
         ((LinearLayout.LayoutParams) field.getLayoutParams()).weight = 1;
-        View homeBtn = Comp.homeBtn(c, backBtn);
-        if (homeBtn != null) bar.addView(homeBtn);
-        root.addView(bar);
+        if (!embedded) {
+            View homeBtn = Comp.homeBtn(c, backBtn);
+            if (homeBtn != null) bar.addView(homeBtn);
+        }
+        if (!bottom) root.addView(bar);
 
         // фильтры без прокрутки: на телефоне сетка 2×2, на широких экранах — одна строка
         filterBar = UI.col(c);
@@ -93,6 +99,7 @@ public class SearchScreen extends Screen {
         state.hide();
         body.addView(state, new FrameLayout.LayoutParams(-1, -1));
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+        if (bottom) root.addView(bar);       // строка ввода внизу: достаёт большой палец, поднимается над клавиатурой
 
         sv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
             @Override public void onScrollChange(View v, int x, int y, int ox, int oy) {
@@ -132,7 +139,13 @@ public class SearchScreen extends Screen {
     }
 
     @Override void onShow() {
-        if (!first) return;
+        if (!first) {
+            // вкладка «Поиск»: при каждом заходе курсор сам встаёт в поле и открывается клавиатура
+            if (embedded && !resultsMode && et.getText().length() == 0) {
+                App.main.postDelayed(new Runnable() { @Override public void run() { if (alive) Util.showKeyboard(et); } }, 200);
+            }
+            return;
+        }
         first = false;
         if (!initial.isEmpty()) { setText(initial); submit(initial); }
         else { showIdle(); App.main.postDelayed(new Runnable() { @Override public void run() { if (alive) Util.showKeyboard(et); } }, 200); }
