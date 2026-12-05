@@ -32,9 +32,9 @@ public class Prefs {
 
     /** Маска источников для проверки обновлений: 1 — магазины, 2 — вручную, 4 — прочие. */
     static int updSources() {
-        if (!sp.contains("upd_src")) return sp.getBoolean("upd_all", false) ? 7 : 1;
-        int m = sp.getInt("upd_src", 1) & 7;
-        return m == 0 ? 1 : m;
+        if (!sp.contains("upd_src")) return sp.getBoolean("upd_all", false) ? 7 : 3;
+        int m = sp.getInt("upd_src", 3) & 7;
+        return m == 0 ? 3 : m;
     }
     static void setUpdSources(int m) { sp.edit().putInt("upd_src", m == 0 ? 1 : m).apply(); }
 
@@ -139,8 +139,8 @@ public class Prefs {
     static int shelfMask() { return sp.getInt("shelves", HomeScreen.DEFAULT_MASK); }
     static void setShelfMask(int m) { sp.edit().putInt("shelves", m).apply(); }
 
-    /** Как сохранять в «Загрузки» приложение из нескольких APK: 0 — одним файлом .apks, 1 — отдельными .apk. */
-    static int splitSave() { return sp.getInt("split_save", 0); }
+    /** Как сохранять в «Загрузки» приложение из нескольких APK: 1 (по умолчанию) — отдельными .apk, 0 — одним файлом .apks. */
+    static int splitSave() { return sp.getInt("split_save", 1); }
     static void setSplitSave(int v) { sp.edit().putInt("split_save", v).apply(); }
     static void setStartTab(int v) { sp.edit().putInt("start_tab", v).apply(); }
     static int lastTab() { return sp.getInt("tab", 0); }

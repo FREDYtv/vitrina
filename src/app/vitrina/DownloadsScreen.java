@@ -162,14 +162,17 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
         if (!cached.isEmpty()) {
             long total = 0;
             for (Cached c : cached) total += c.size;
-            list.addView(sectionTitle("Скачано, не установлено · " + Util.size(total), "Очистить", new Runnable() {
+            list.addView(sectionTitle("Скачано, не установлено · " + Util.size(total), "Удалить все", new Runnable() {
                 @Override public void run() { confirmClear(); }
             }));
             for (Cached c : cached) list.addView(cachedCard(c), UI.lp(UI.MATCH, UI.WRAP, 0, 0, 0, 10));
             list.addView(UI.tv(ctx, "Файлы из этого списка Витрина удаляет сама через " + life() + ".", 12.5f, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 4, 0, 4, 0));
         }
         if (!saved.isEmpty()) {
-            list.addView(sectionTitle("Сохранено в «Загрузки»", null, null));
+            final List<Saved> all = new ArrayList<>(saved);
+            list.addView(sectionTitle("Сохранено в «Загрузки»", "Удалить все", new Runnable() {
+                @Override public void run() { confirmDeleteAllSaved(all); }
+            }));
             for (Saved s : saved) list.addView(savedCard(s), UI.lp(UI.MATCH, UI.WRAP, 0, 0, 0, 10));
         }
     }
@@ -277,6 +280,15 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
     }
 
     private void deleteCached(final Cached c) {
+        new AlertDialog.Builder(ctx).setTitle("Удалить файл?")
+                .setMessage(c.label + (c.version.isEmpty() ? "" : " " + c.version) + " · " + Util.size(c.size)
+                        + "\nЧтобы установить приложение, файл придётся скачать заново.")
+                .setPositiveButton("Удалить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { doDeleteCached(c); }
+                }).setNegativeButton("Отмена", null).show();
+    }
+
+    private void doDeleteCached(final Cached c) {
         Installs.takeReady(c.pkg);
         if (Installs.get(c.pkg).kind == Installs.READY) Installs.set(c.pkg, new Installs.St(Installs.IDLE));
         final File dir = Installer.workDir(ctx, c.pkg);
@@ -336,6 +348,33 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
         } catch (Throwable t) {
             host.toast("Нет приложения, которому можно отправить файл");
         }
+    }
+
+    private void confirmDeleteAllSaved(final List<Saved> all) {
+        new AlertDialog.Builder(ctx).setTitle("Удалить все файлы?")
+                .setMessage("Из «Загрузки» будут удалены файлы, сохранённые Витриной: " + all.size() + " шт. Это нельзя отменить.")
+                .setPositiveButton("Удалить все", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        int n = 0;
+                        for (Saved s : all) {
+                            try { if (ctx.getContentResolver().delete(s.uri, null, null) > 0) n++; } catch (Throwable ignored) { }
+                        }
+                        host.toast("Удалено: " + n + " из " + all.size());
+                        refresh();
+                    }
+                }).setNegativeButton("Отмена", null).show();
+    }
+
+    /** Общий размер файлов, сохранённых Витриной в «Загрузки». */
+    static long savedBytes(Context c) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return 0;
+        long n = 0;
+        try (android.database.Cursor q = c.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                new String[]{MediaStore.MediaColumns.SIZE}, MediaStore.MediaColumns.OWNER_PACKAGE_NAME + " = ?",
+                new String[]{c.getPackageName()}, null)) {
+            while (q != null && q.moveToNext()) n += q.getLong(0);
+        } catch (Throwable ignored) { }
+        return n;
     }
 
     private void deleteSaved(final Saved s) {

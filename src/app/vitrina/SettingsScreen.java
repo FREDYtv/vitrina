@@ -165,7 +165,7 @@ public class SettingsScreen extends Screen {
                 @Override public void run() { ApkCache.clear(ctx); host.toast("Кеш APK очищен"); render(); }
             });
         }
-        final String[] splitLabels = {"Одним файлом .apks", "Отдельными .apk"};
+        final String[] splitLabels = {"Одним файлом .apks", "Отдельными .apk"};   // по умолчанию — отдельными .apk
         Cards.row(c, dl, Icons.LIST, "Сохранение в «Загрузки»", "Приложение из одного APK всегда сохраняется как .apk. Если частей несколько (splits), выберите формат",
                 Cards.value(c, splitLabels[Prefs.splitSave() == 1 ? 1 : 0]), new Runnable() {
                     @Override public void run() {
@@ -200,8 +200,8 @@ public class SettingsScreen extends Screen {
                 ctx.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName()));
             }
         });
-        Cards.row(c, dl, Icons.LIST, "Файлы загрузок", "Скачанные APK: установить, отправить или удалить",
-                Cards.value(c, Util.size(Util.dirSize(packagesDir()))), new Runnable() {
+        Cards.row(c, dl, Icons.LIST, "Файлы загрузок", "Скачанные и сохранённые APK: установить, отправить или удалить",
+                Cards.value(c, filesValue()), new Runnable() {
                     @Override public void run() { host.push(new DownloadsScreen()); }
                 });
         box.addView(dl);
@@ -249,7 +249,7 @@ public class SettingsScreen extends Screen {
         int n = Integer.bitCount(mask);
         Cards.row(c, cat, Icons.SEARCH, "Отслеживаемые источники", "Обновления проверяются для приложений из выбранных источников. "
                 + "Обновление поверх чужих сборок возможно лишь при той же подписи",
-                Cards.value(c, mask == 1 ? "Магазины" : n == 3 ? "Все" : n + " из 3"), new Runnable() {
+                Cards.value(c, mask == 1 ? "Магазины" : mask == 3 ? "Магазины и вручную" : mask == 7 ? "Все" : n + " из 3"), new Runnable() {
                     @Override public void run() {
                         final boolean[] on = {(Prefs.updSources() & 1) != 0, (Prefs.updSources() & 2) != 0, (Prefs.updSources() & 4) != 0};
                         new AlertDialog.Builder(ctx).setTitle("Отслеживаемые источники")
@@ -413,6 +413,28 @@ public class SettingsScreen extends Screen {
                 });
         box.addView(dg);
 
+        // ---------- О приложении ----------
+        box.addView(Cards.group(c, "О приложении"));
+        LinearLayout about = Cards.card(c);
+        Cards.row(c, about, Icons.INFO, "О Витрине", null, Cards.value(c, Util.installedVersionName(c, c.getPackageName())), new Runnable() {
+            @Override public void run() { host.push(new AboutScreen()); }
+        });
+        View updRow = Cards.row(c, about, Icons.UPDATE, "Проверить обновление Витрины", upd.status(), Cards.chevron(c),
+                new Runnable() { @Override public void run() { upd.check(); } });
+        // строка: [значок][колонка: заголовок, подпись][шеврон]; подпись показывает ход проверки и загрузки
+        upd.attach((android.widget.TextView) ((LinearLayout) ((LinearLayout) updRow).getChildAt(1)).getChildAt(1));
+        Cards.row(c, about, Icons.LIST, "Список изменений", "Что появилось в каждой версии", Cards.chevron(c), new Runnable() {
+            @Override public void run() { host.push(new ChangelogScreen()); }
+        });
+        Cards.row(c, about, Icons.REFRESH, "Сбросить настройки", "Вернуть значения по умолчанию", Cards.chevron(c), new Runnable() {
+            @Override public void run() {
+                confirm("Сбросить настройки?", "Тема, акцент, загрузка и каталог вернутся к значениям по умолчанию. История поиска останется.", "Сбросить", new Runnable() {
+                    @Override public void run() { Prefs.resetSettings(); host.restartTheme(); }
+                });
+            }
+        });
+        box.addView(about);
+
         // ---------- Поддержать Витрину ----------
         if (!Support.DONATE_URL.isEmpty()) {
             box.addView(Cards.group(c, "Поддержать Витрину"));
@@ -443,50 +465,11 @@ public class SettingsScreen extends Screen {
             });
             box.addView(thanks);
         }
-
-        // ---------- О приложении ----------
-        box.addView(Cards.group(c, "О приложении"));
-        LinearLayout about = Cards.card(c);
-        Cards.row(c, about, Icons.INFO, "О Витрине", null, Cards.value(c, Util.installedVersionName(c, c.getPackageName())), new Runnable() {
-            @Override public void run() { host.push(new AboutScreen()); }
-        });
-        View updRow = Cards.row(c, about, Icons.UPDATE, "Проверить обновление Витрины", upd.status(), Cards.chevron(c),
-                new Runnable() { @Override public void run() { upd.check(); } });
-        // строка: [значок][колонка: заголовок, подпись][шеврон]; подпись показывает ход проверки и загрузки
-        upd.attach((android.widget.TextView) ((LinearLayout) ((LinearLayout) updRow).getChildAt(1)).getChildAt(1));
-        Cards.row(c, about, Icons.LIST, "Список изменений", "Что появилось в каждой версии", Cards.chevron(c), new Runnable() {
-            @Override public void run() { host.push(new ChangelogScreen()); }
-        });
-        Cards.row(c, about, Icons.REFRESH, "Сбросить настройки", "Вернуть значения по умолчанию", Cards.chevron(c), new Runnable() {
-            @Override public void run() {
-                confirm("Сбросить настройки?", "Тема, акцент, загрузка и каталог вернутся к значениям по умолчанию. История поиска останется.", "Сбросить", new Runnable() {
-                    @Override public void run() { Prefs.resetSettings(); host.restartTheme(); }
-                });
-            }
-        });
-        box.addView(about);
-
-        // ---------- Связаться с разработчиком ----------
-        if (!Support.TG.isEmpty()) {
-            box.addView(Cards.group(c, "Связаться с разработчиком"));
-            LinearLayout contact = Cards.card(c);
-            Cards.row(c, contact, Icons.TELEGRAM, "Написать в Telegram", "@" + Support.TG + " · вопросы, ошибки и идеи", Cards.chevron(c), new Runnable() {
-                @Override public void run() { openTelegram(); }
-            });
-            Cards.row(c, contact, Icons.SHARE, "Скопировать ник", "@" + Support.TG, null, new Runnable() {
-                @Override public void run() { Util.copy(ctx, "Telegram разработчика", "@" + Support.TG); host.toast("Скопировано: @" + Support.TG); }
-            });
-            box.addView(contact);
-        }
     }
 
-    private void openTelegram() {
-        try {
-            ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?domain=" + Support.TG)));
-        } catch (Throwable t) {
-            try { ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/" + Support.TG))); }
-            catch (Throwable t2) { host.toast("Нет приложения для открытия ссылки"); }
-        }
+    private String filesValue() {
+        long n = Util.dirSize(packagesDir()) + DownloadsScreen.savedBytes(ctx);
+        return n > 0 ? Util.size(n) : "Пусто";
     }
 
     private void addAccent(LinearLayout card) {

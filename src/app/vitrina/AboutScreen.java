@@ -32,10 +32,13 @@ public class AboutScreen extends Screen {
         hero.setGravity(Gravity.CENTER_HORIZONTAL);
         hero.setPadding(UI.dp(24), UI.dp(8), UI.dp(24), UI.dp(8));
         FrameLayout tile = new FrameLayout(c);
-        tile.setBackground(UI.shape(0xFF4C5BD4, 28));
+        android.graphics.drawable.GradientDrawable tileBg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xFF42A0FF, 0xFF0840D6});
+        tileBg.setCornerRadius(UI.dp(28));
+        tile.setBackground(tileBg);
         UI.roundClip(tile, 28);
         ImageView logo = new ImageView(c);
-        logo.setImageResource(R.mipmap.ic_launcher_fg);
+        logo.setImageResource(R.drawable.ic_launcher_fg);
         logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
         tile.addView(logo, new FrameLayout.LayoutParams(UI.dp(150), UI.dp(150), Gravity.CENTER));
         hero.addView(tile, new LinearLayout.LayoutParams(UI.dp(100), UI.dp(100)));

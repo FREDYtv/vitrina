@@ -439,6 +439,9 @@ public class DetailScreen extends Screen implements Installs.Listener {
                     } catch (Throwable t) { host.toast("Не удалось открыть «Загрузки»"); }
                 }
             }));
+            actionBox.addView(actionLink("Файлы загрузок", new Runnable() {
+                @Override public void run() { host.push(new DownloadsScreen()); }
+            }));
         } else if (st.kind == Installs.READY) {
             // файл уже скачан в кеш Витрины: показываем, где он лежит
             actionBox.addView(actionLink("Файлы загрузок", new Runnable() {
