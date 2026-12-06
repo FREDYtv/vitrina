@@ -36,7 +36,12 @@ public class Installer {
                 long age = keep > 0 ? keep * 3600L * 1000 : 3L * 24 * 3600 * 1000;
                 File[] dirs = new File(c.getCacheDir(), "packages").listFiles();
                 long limit = System.currentTimeMillis() - age;
-                if (dirs != null) for (File d : dirs) if (d.lastModified() < limit) deleteRec(d);
+                if (dirs != null) for (File d : dirs) {
+                    if (d.lastModified() >= limit) continue;
+                    // каталог не обновляет время при росте файла внутри: идущую загрузку не трогаем
+                    if (Installs.get(d.getName()).busy()) continue;
+                    deleteRec(d);
+                }
                 ApkCache.trim(c);
             }
         });

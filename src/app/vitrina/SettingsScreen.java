@@ -146,6 +146,20 @@ public class SettingsScreen extends Screen {
                 Cards.toggle(c, Prefs.wifiOnly(), new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setWifiOnly(on); UpdateJob.schedule(ctx, true); }
                 }), null);
+        final String[] thrLabels = {"1 поток", "2 потока", "4 потока", "8 потоков"};
+        final int[] thrVals = {1, 2, 4, 8};
+        int thrIdx = 2;
+        for (int i = 0; i < thrVals.length; i++) if (thrVals[i] == Prefs.dlThreads()) thrIdx = i;
+        final int thrSel = thrIdx;
+        Cards.row(c, dl, Icons.WIFI, "Потоки загрузки", "Сколько соединений использовать при скачивании файла. Больше потоков — быстрее, но сервер может ограничить. Если загрузка обрывается, уменьшите",
+                Cards.value(c, thrLabels[thrIdx]), new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(ctx).setTitle("Потоки загрузки")
+                                .setSingleChoiceItems(thrLabels, thrSel, new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setDlThreads(thrVals[which]); render(); }
+                                }).show();
+                    }
+                });
         final String[] keepLabels = {"Не хранить", "3 часа", "Сутки", "3 суток", "Неделя"};
         final int[] keepHours = {0, 3, 24, 72, 168};
         int keepIdx = 2;

@@ -27,7 +27,7 @@ public class Installs {
 
     interface Listener { void onChange(String pkg, St st); }
 
-    private static final Map<String, St> states = new HashMap<>();
+    private static final Map<String, St> states = new ConcurrentHashMap<>();
     private static final Map<String, List<File>> ready = new ConcurrentHashMap<>();
     private static final Set<String> cancelled = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private static final List<Listener> listeners = new ArrayList<>();

@@ -24,7 +24,10 @@ public class InstallReceiver extends BroadcastReceiver {
                 Installs.set(pkg, new Installs.St(Installs.INSTALLING, "Подтвердите установку"));
                 @SuppressWarnings("deprecation")
                 Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
-                if (confirm == null) return;
+                if (confirm == null) {
+                    Installs.set(pkg, new Installs.St(Installs.FAILED, "Система не показала окно подтверждения. Повторите установку."));
+                    return;
+                }
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 if (App.inForeground()) {
                     try { c.startActivity(confirm); return; } catch (Throwable ignored) { }

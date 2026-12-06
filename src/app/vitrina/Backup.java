@@ -7,7 +7,7 @@ import org.json.JSONObject;
 /** Экспорт и импорт настроек, избранного и истории одним текстом (JSON). Идентификатор устройства не включается. */
 public class Backup {
     private static final String[] BOOL = {"auto", "wifi_only", "tv", "check_start", "hist_on", "amoled", "show_recent", "show_favs", "two_rows", "home_full", "search_bottom"};
-    private static final String[] INT = {"theme", "accent", "installer", "upd_src", "bg_hours", "img_mb", "start_tab", "saver", "apk_keep_h", "shelves", "split_save", "pkg_mode"};
+    private static final String[] INT = {"theme", "accent", "installer", "upd_src", "bg_hours", "img_mb", "start_tab", "saver", "apk_keep_h", "shelves", "split_save", "pkg_mode", "dl_threads"};
     private static final String[] STR = {"hist", "favs", "recent", "ignored"};
 
     static String export() throws Exception {

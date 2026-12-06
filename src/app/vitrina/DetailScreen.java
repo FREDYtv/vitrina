@@ -442,6 +442,11 @@ public class DetailScreen extends Screen implements Installs.Listener {
             actionBox.addView(actionLink("Файлы загрузок", new Runnable() {
                 @Override public void run() { host.push(new DownloadsScreen()); }
             }));
+            if (supported && Build.VERSION.SDK_INT >= 29) {
+                actionBox.addView(actionLink("Скачать ещё раз", new Runnable() {     // например, если файл уже удалили из «Загрузок»
+                    @Override public void run() { DownloadService.save(ctx, info); }
+                }));
+            }
         } else if (st.kind == Installs.READY) {
             // файл уже скачан в кеш Витрины: показываем, где он лежит
             actionBox.addView(actionLink("Файлы загрузок", new Runnable() {

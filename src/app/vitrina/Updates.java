@@ -77,6 +77,7 @@ public class Updates {
         final Context c = App.inst;
         App.io.execute(new Runnable() {
             @Override public void run() {
+                try {
                 List<Inst> apps = installed(c);
                 total = apps.size();
                 ping();
@@ -146,6 +147,22 @@ public class Updates {
                         for (Runnable r : cbs) r.run();
                     }
                 });
+                } catch (Throwable fatal) { failScan(fatal); }
+            }
+        });
+    }
+
+    /** Непредвиденный сбой внутри проверки: снимаем «идёт проверка» и зовём тех, кто её ждал (например, фоновое задание). */
+    private static void failScan(final Throwable t) {
+        App.main.post(new Runnable() {
+            @Override public void run() {
+                error = Http.friendly(t);
+                scanning = false;
+                lastScan = System.currentTimeMillis();
+                if (listener != null) listener.run();
+                List<Runnable> cbs = new ArrayList<>(doneCallbacks);
+                doneCallbacks.clear();
+                for (Runnable r : cbs) r.run();
             }
         });
     }

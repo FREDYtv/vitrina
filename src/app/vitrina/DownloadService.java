@@ -53,7 +53,8 @@ public class DownloadService extends Service {
                     "Включена загрузка только по Wi‑Fi, а сейчас мобильная сеть. Подключитесь к Wi‑Fi или отключите ограничение в настройках."));
             return;
         }
-        final boolean resume = Installs.get(info.pkg).kind == Installs.FAILED;   // после ошибки докачиваем, а не начинаем с нуля
+        // после ошибки (и после перезапуска приложения, если на диске остались недокачанные части) докачиваем, а не начинаем с нуля
+        final boolean resume = Installs.get(info.pkg).kind == Installs.FAILED || hasPartial(c, info.pkg);
         Installs.set(info.pkg, new Installs.St(Installs.PREPARING));
         Intent i = new Intent(c, DownloadService.class)
                 .putExtra("pkg", info.pkg).putExtra("appId", info.appId).putExtra("label", info.name)
@@ -63,6 +64,14 @@ public class DownloadService extends Service {
         } catch (RuntimeException e) {
             Installs.set(info.pkg, new Installs.St(Installs.FAILED, "Система не разрешила запуск загрузки в фоне"));
         }
+    }
+
+    private static boolean isPartName(String name) { return name.matches("part\\d+\\.zip") || ParallelDl.isTempName(name); }
+
+    private static boolean hasPartial(Context c, String pkg) {
+        File[] fs = Installer.workDir(c, pkg).listFiles();
+        if (fs != null) for (File f : fs) if (isPartName(f.getName()) && f.length() > 0) return true;
+        return false;
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -111,7 +120,7 @@ public class DownloadService extends Service {
                     // Частично скачанные части оставляем: следующая попытка продолжит с места остановки
                     boolean partial = false;
                     File[] fs = Installer.workDir(DownloadService.this, pkg).listFiles();
-                    if (fs != null) for (File f : fs) if (f.getName().matches("part\\d+\\.zip") && f.length() > 0) partial = true;
+                    if (fs != null) for (File f : fs) if (isPartName(f.getName()) && f.length() > 0) partial = true;
                     Installs.set(pkg, new Installs.St(Installs.FAILED, Http.friendly(t)
                             + (partial ? " Повторите — загрузка продолжится с места остановки." : "")));
                 } finally {
@@ -119,8 +128,12 @@ public class DownloadService extends Service {
                     try { if (wf != null && wf.isHeld()) wf.release(); } catch (Throwable ignored) { }
                     Installs.clearCancel(pkg);
                     if (pending.decrementAndGet() <= 0) {
-                        stopForeground(true);
-                        stopSelf();
+                        // проверяем ещё раз в главном потоке: новая загрузка могла прийти за миг до этого
+                        App.main.post(new Runnable() {
+                            @Override public void run() {
+                                if (pending.get() <= 0) { stopForeground(true); stopSelf(); }
+                            }
+                        });
                     }
                 }
             }
@@ -201,7 +214,7 @@ public class DownloadService extends Service {
             Installer.deleteRec(dir);
         } else {
             File[] old = dir.listFiles();
-            if (old != null) for (File f : old) if (!f.getName().matches("part\\d+\\.zip")) f.delete();
+            if (old != null) for (File f : old) if (!isPartName(f.getName())) f.delete();
         }
         dir.mkdirs();
 
@@ -314,6 +327,20 @@ public class DownloadService extends Service {
         throw new IOException("Не удалось создать файл в «Загрузках»" + (last != null ? ": " + last.getMessage() : ""));
     }
 
+    /** Прогресс из нескольких потоков: обновляем экран и уведомление не чаще, чем раз в 120 и 700 мс. */
+    private synchronized void report(String pkg, String label, long before, long done, long total) {
+        long now = System.currentTimeMillis();
+        if (now - lastUi > 120) {
+            lastUi = now;
+            Installs.set(pkg, new Installs.St(Installs.DOWNLOADING, before + done, total));
+        }
+        if (now - lastNotif > 700) {
+            lastNotif = now;
+            int pct = total > 0 ? (int) Math.min(100, (before + done) * 100 / total) : -1;
+            nm.notify(NOTIF_ID, notification(label, pct, 0));
+        }
+    }
+
     private void check(String pkg) { if (Installs.isCancelled(pkg)) throw new Cancelled(); }
 
     private long downloadTo(String url, File target, String pkg, String label, long before, long total, long expected, boolean resume) throws IOException {
@@ -322,6 +349,23 @@ public class DownloadService extends Service {
         if (expected > 0 && have == expected) {                      // эта часть уже докачана
             Installs.set(pkg, new Installs.St(Installs.DOWNLOADING, before + have, total));
             return have;
+        }
+        int threads = Prefs.dlThreads();
+        if (have == 0 && threads > 1 && expected >= 2 * ParallelDl.MIN_SEG) {
+            final long beforeF = before, totalF = total;
+            try {
+                ParallelDl.download(url, target, expected, threads, new ParallelDl.Sink() {
+                    @Override public void prepare(HttpURLConnection conn) { Http.cdnHeaders(conn); }
+                    @Override public void progress(long done) { report(pkg, label, beforeF, done, totalF); }
+                    @Override public boolean cancelled() { return Installs.isCancelled(pkg); }
+                });
+                Installs.set(pkg, new Installs.St(Installs.DOWNLOADING, before + expected, total));
+                return expected;
+            } catch (ParallelDl.NoRange e) {
+                // сервер не умеет отдавать файл частями — качаем одним потоком, как раньше
+            } catch (ParallelDl.Stop e) {
+                throw new Cancelled();
+            }
         }
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);

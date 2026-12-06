@@ -57,7 +57,7 @@ public class Prefs {
     static void resetSettings() {
         sp.edit().remove("theme").remove("accent").remove("amoled").remove("auto").remove("wifi_only")
                 .remove("tv").remove("upd_all").remove("upd_src").remove("installer").remove("bg_hours").remove("img_mb").remove("show_recent").remove("show_favs").remove("two_rows").remove("check_start").remove("hist_on")
-                .remove("saver").remove("apk_keep_h").remove("home_full").remove("shelves").remove("split_save").remove("pkg_mode").remove("search_bottom").apply();
+                .remove("saver").remove("apk_keep_h").remove("home_full").remove("shelves").remove("split_save").remove("pkg_mode").remove("search_bottom").remove("dl_threads").apply();
     }
 
     /** Период фоновой проверки обновлений в часах; 0 — выключено. */
@@ -110,7 +110,7 @@ public class Prefs {
     }
 
     /** Лимит дискового кеша картинок, МБ. */
-    static int imgCacheMb() { return sp.getInt("img_mb", 50); }
+    static int imgCacheMb() { int v = sp.getInt("img_mb", 50); return v < 10 || v > 4000 ? 50 : v; }
     static void setImgCacheMb(int v) { sp.edit().putInt("img_mb", v).apply(); }
 
     static boolean showRecent() { return sp.getBoolean("show_recent", true); }
@@ -142,6 +142,10 @@ public class Prefs {
     /** Какие полки показывать на главной (битовая маска по номерам в HomeScreen.SHELVES). */
     static int shelfMask() { return sp.getInt("shelves", HomeScreen.DEFAULT_MASK); }
     static void setShelfMask(int m) { sp.edit().putInt("shelves", m).apply(); }
+
+    /** Сколько параллельных соединений использовать при скачивании файла: 1, 2, 4 (по умолчанию) или 8. */
+    static int dlThreads() { int v = sp.getInt("dl_threads", 4); return v == 1 || v == 2 || v == 8 ? v : 4; }
+    static void setDlThreads(int v) { sp.edit().putInt("dl_threads", v).apply(); }
 
     /** Тип скачиваемого пакета: 0 (по умолчанию) — универсальный APK, 1 — набор частей под архитектуру и экран (splits). */
     static int pkgMode() { return sp.getInt("pkg_mode", 0) == 1 ? 1 : 0; }
