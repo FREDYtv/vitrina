@@ -243,14 +243,18 @@ public class DownloadService extends Service {
         String stem = base + (v.isEmpty() ? "" : "_" + v);
         String apkMime = "application/vnd.android.package-archive";
         if (apks.size() == 1) {
-            insertDownload(stem + ".apk", apkMime, apks.get(0));
-            return "Загрузки/" + stem + ".apk";
+            return "Загрузки/" + insertDownload(stem + ".apk", apkMime, apks.get(0));
         }
         if (Prefs.splitSave() == 1) {
-            for (int i = 0; i < apks.size(); i++) insertDownload(stem + "_part" + (i + 1) + ".apk", apkMime, apks.get(i));
-            return "Загрузки/" + stem + "_part1…" + apks.size() + ".apk";
+            String first = null;
+            for (int i = 0; i < apks.size(); i++) {
+                String n = insertDownload(stem + "_part" + (i + 1) + ".apk", apkMime, apks.get(i));
+                if (first == null) first = n;
+            }
+            return "Загрузки/" + first + " и ещё " + (apks.size() - 1);
         }
         File tmp = new File(getCacheDir(), "bundle.tmp");
+        String savedName;
         try {
             try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new FileOutputStream(tmp))) {
                 z.setLevel(java.util.zip.Deflater.NO_COMPRESSION);
@@ -264,26 +268,50 @@ public class DownloadService extends Service {
                     z.closeEntry();
                 }
             }
-            insertDownload(stem + ".apks", "application/octet-stream", tmp);
+            savedName = insertDownload(stem + ".apks", "application/octet-stream", tmp);
         } finally {
             tmp.delete();
         }
-        return "Загрузки/" + stem + ".apks";
+        return "Загрузки/" + savedName;
     }
 
-    private void insertDownload(String name, String mime, File src) throws IOException {
-        android.content.ContentValues cv = new android.content.ContentValues();
-        cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
-        cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
-        cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+    /**
+     * Создаёт файл в «Загрузках» и записывает в него src. Если такое имя уже занято (файл лежит там с прошлого раза
+     * или от другого приложения), система отвечает «UNIQUE constraint failed: files._data» — тогда берём имя с номером.
+     * Возвращает имя, под которым файл реально сохранён.
+     */
+    private String insertDownload(String name, String mime, File src) throws IOException {
         android.content.ContentResolver r = getContentResolver();
-        android.net.Uri u = r.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-        if (u == null) throw new IOException("Не удалось создать файл в «Загрузках»");
-        try (InputStream in = new java.io.FileInputStream(src); java.io.OutputStream out = r.openOutputStream(u)) {
-            byte[] buf = new byte[131072];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        RuntimeException last = null;
+        for (int i = 0; i < 30; i++) {
+            String candidate = i == 0 ? name : stem + " (" + i + ")" + ext;
+            android.content.ContentValues cv = new android.content.ContentValues();
+            cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, candidate);
+            cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+            cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+            android.net.Uri u;
+            try {
+                u = r.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            } catch (RuntimeException e) {
+                String m = String.valueOf(e.getMessage()).toLowerCase();
+                if (m.contains("unique") || m.contains("constraint") || m.contains("exist")) { last = e; continue; }
+                throw e;
+            }
+            if (u == null) continue;                       // на некоторых прошивках при занятом имени вместо ошибки приходит null
+            try (InputStream in = new java.io.FileInputStream(src); java.io.OutputStream out = r.openOutputStream(u)) {
+                byte[] buf = new byte[131072];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            } catch (IOException | RuntimeException e) {
+                try { r.delete(u, null, null); } catch (Throwable ignored) { }   // не оставляем пустой огрызок файла
+                throw e;
+            }
+            return candidate;
         }
+        throw new IOException("Не удалось создать файл в «Загрузках»" + (last != null ? ": " + last.getMessage() : ""));
     }
 
     private void check(String pkg) { if (Installs.isCancelled(pkg)) throw new Cancelled(); }
