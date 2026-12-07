@@ -49,7 +49,7 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
     /** Файл в «Загрузки», сохранённый Витриной. */
     static class Saved {
         Uri uri;
-        String name;
+        String name, path;
         long size, date;
     }
 
@@ -133,7 +133,7 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
         List<Saved> out = new ArrayList<>();
         if (Build.VERSION.SDK_INT < 29) return out;
         try (Cursor q = ctx.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED},
+                new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.DATA},
                 MediaStore.MediaColumns.OWNER_PACKAGE_NAME + " = ?", new String[]{ctx.getPackageName()},
                 MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
             while (q != null && q.moveToNext()) {
@@ -142,6 +142,7 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
                 s.name = q.getString(1);
                 s.size = q.getLong(2);
                 s.date = q.getLong(3) * 1000L;
+                s.path = q.getString(4);
                 out.add(s);
             }
         } catch (Throwable ignored) { }
@@ -235,10 +236,39 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
         return card;
     }
 
+    /** Значок приложения у сохранённого файла: из запомненных данных каталога, иначе из самого APK. */
+    private void loadSavedIcon(final ImageView iv, final Saved s) {
+        org.json.JSONObject meta = Prefs.savedMeta(s.name);
+        if (meta != null && !meta.optString("i").isEmpty()) { Img.icon(iv, meta.optString("i")); return; }
+        if (!s.name.toLowerCase(Locale.ROOT).endsWith(".apk") || s.path == null) return;
+        final Context c = ctx;
+        App.io.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    android.content.pm.PackageManager pm = c.getPackageManager();
+                    android.content.pm.PackageInfo pi = pm.getPackageArchiveInfo(s.path, 0);
+                    if (pi == null || pi.applicationInfo == null) return;
+                    pi.applicationInfo.sourceDir = s.path;
+                    pi.applicationInfo.publicSourceDir = s.path;
+                    final Drawable d = pi.applicationInfo.loadIcon(pm);
+                    App.main.post(new Runnable() { @Override public void run() { if (alive && d != null) iv.setImageDrawable(d); } });
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
     private View savedCard(final Saved s) {
         LinearLayout card = baseCard();
-        card.addView(UI.tv(ctx, s.name, 15.5f, T.text, 1));
-        card.addView(UI.tv(ctx, Util.size(s.size) + " · " + date(s.date), 13, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 0, 2, 0, 0));
+        LinearLayout head = UI.row(ctx);
+        final ImageView ic = UI.appIcon(ctx, 46, 11);
+        loadSavedIcon(ic, s);
+        head.addView(ic);
+        LinearLayout t = UI.col(ctx);
+        t.addView(UI.tv(ctx, s.name, 15.5f, T.text, 1));
+        t.addView(UI.tv(ctx, Util.size(s.size) + " · " + date(s.date), 13, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 0, 2, 0, 0));
+        head.addView(t, UI.lp(0, UI.WRAP, 12, 0, 0, 0));
+        ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = 1;
+        card.addView(head);
         LinearLayout actions = UI.row(ctx);
         if (s.name.toLowerCase(Locale.ROOT).endsWith(".apk")) {
             actions.addView(small("Установить", true, new Runnable() { @Override public void run() { installSaved(s); } }));

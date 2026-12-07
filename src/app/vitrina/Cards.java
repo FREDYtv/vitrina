@@ -62,6 +62,7 @@ public class Cards {
         t.setMaxWidth(UI.dp(150));
         r.addView(t);
         r.addView(chevron(c));
+        r.setTag(v);            // row() может перенести значение под пояснение, если пояснение длинное
         return r;
     }
 
@@ -88,6 +89,12 @@ public class Cards {
             TextView s = UI.tv(c, sub, 13, T.text2, 0);
             s.setLineSpacing(0, 1.12f);
             t.addView(s, UI.lp(UI.MATCH, UI.WRAP, 0, 2, 0, 0));
+        }
+        // Длинное пояснение + значение справа = узкий столбик текста. Тогда значение уходит под пояснение, справа остаётся стрелка
+        if (trailing != null && trailing.getTag() instanceof String && sub != null && sub.length() > 34) {
+            TextView val = UI.tv(c, (String) trailing.getTag(), 14, T.accent, 1);
+            t.addView(val, UI.lp(UI.WRAP, UI.WRAP, 0, 6, 0, 0));
+            trailing = chevron(c);
         }
         r.addView(t, UI.lp(0, UI.WRAP, leading != null ? 14 : 0, 0, 8, 0));
         ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = 1;

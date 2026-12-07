@@ -47,12 +47,19 @@ final class ParallelDl {
         return name.matches("part\\d+\\.zip\\.s\\d+_\\d+\\.tmp|part\\d+\\.zip\\.asm\\.tmp");
     }
 
-    static void download(final String url, File target, final long expected, int threads, final Sink sink) throws IOException {
+    static void download(final String url, File target, final long expected, int threads, final Sink rawSink) throws IOException {
         final int n = (int) Math.max(1, Math.min(threads, expected / MIN_SEG));
         final long segLen = (expected + n - 1) / n;
         final File[] segs = new File[n];
         final long[] start = new long[n], want = new long[n];
         final AtomicLong done = new AtomicLong();
+        final Object lock = new Object();
+        final long[] reported = {0};
+        final Sink sink = new Sink() {      // прогресс из разных потоков доставляем по возрастанию, чтобы полоса не «дёргалась» назад
+            @Override public void prepare(HttpURLConnection c) { rawSink.prepare(c); }
+            @Override public void progress(long v) { synchronized (lock) { if (v > reported[0]) { reported[0] = v; rawSink.progress(v); } } }
+            @Override public boolean cancelled() { return rawSink.cancelled(); }
+        };
 
         // Куски от прошлой попытки с другим числом потоков не подходят: у них другие границы
         File dir = target.getParentFile();

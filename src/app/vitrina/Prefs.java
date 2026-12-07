@@ -143,6 +143,34 @@ public class Prefs {
     static int shelfMask() { return sp.getInt("shelves", HomeScreen.DEFAULT_MASK); }
     static void setShelfMask(int m) { sp.edit().putInt("shelves", m).apply(); }
 
+    /** Что сохранено в «Загрузки»: имя файла -> пакет, значок и название (чтобы в списке показать значок приложения). */
+    static void rememberSaved(java.util.List<String> names, String pkg, String icon, String label) {
+        try {
+            org.json.JSONArray old = new org.json.JSONArray(sp.getString("saved_meta", "[]"));
+            org.json.JSONArray out = new org.json.JSONArray();
+            int from = Math.max(0, old.length() - 150);
+            for (int i = from; i < old.length(); i++) out.put(old.get(i));
+            for (String n : names) {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("f", n); o.put("p", pkg); o.put("i", icon == null ? "" : icon); o.put("l", label == null ? "" : label);
+                out.put(o);
+            }
+            sp.edit().putString("saved_meta", out.toString()).apply();
+        } catch (Throwable ignored) { }
+    }
+
+    /** Данные о сохранённом файле или null: {p: пакет, i: ссылка на значок, l: название}. */
+    static org.json.JSONObject savedMeta(String fileName) {
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(sp.getString("saved_meta", "[]"));
+            for (int i = a.length() - 1; i >= 0; i--) {
+                org.json.JSONObject o = a.optJSONObject(i);
+                if (o != null && fileName.equals(o.optString("f"))) return o;
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
     /** Сколько параллельных соединений использовать при скачивании файла: 1, 2, 4 (по умолчанию) или 8. */
     static int dlThreads() { int v = sp.getInt("dl_threads", 4); return v == 1 || v == 2 || v == 8 ? v : 4; }
     static void setDlThreads(int v) { sp.edit().putInt("dl_threads", v).apply(); }

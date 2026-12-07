@@ -56,6 +56,7 @@ public class DownloadService extends Service {
         // после ошибки (и после перезапуска приложения, если на диске остались недокачанные части) докачиваем, а не начинаем с нуля
         final boolean resume = Installs.get(info.pkg).kind == Installs.FAILED || hasPartial(c, info.pkg);
         Installs.set(info.pkg, new Installs.St(Installs.PREPARING));
+        icons.put(info.pkg, info.icon == null ? "" : info.icon);
         Intent i = new Intent(c, DownloadService.class)
                 .putExtra("pkg", info.pkg).putExtra("appId", info.appId).putExtra("label", info.name)
                 .putExtra("resume", resume).putExtra("save", save).putExtra("ver", info.versionName.isEmpty() ? String.valueOf(info.versionCode) : info.versionName);
@@ -65,6 +66,9 @@ public class DownloadService extends Service {
             Installs.set(info.pkg, new Installs.St(Installs.FAILED, "Система не разрешила запуск загрузки в фоне"));
         }
     }
+
+    /** Ссылка на значок приложения по пакету: понадобится при сохранении файла в «Загрузки». */
+    private static final java.util.Map<String, String> icons = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static boolean isPartName(String name) { return name.matches("part\\d+\\.zip") || ParallelDl.isTempName(name); }
 
@@ -189,7 +193,9 @@ public class DownloadService extends Service {
         check(pkg);
 
         if (saveOnly) {
+            savedNames.clear();
             String where = saveToDownloads(apks, label, ver);
+            Prefs.rememberSaved(new ArrayList<>(savedNames), pkg, icons.get(pkg), label);
             ApkCache.keepOrDelete(this, pkg);
             Installs.set(pkg, new Installs.St(Installs.SAVED, where));
             Installer.notifyAction(this, pkg, label, "Сохранено: " + where,
@@ -293,6 +299,8 @@ public class DownloadService extends Service {
      * или от другого приложения), система отвечает «UNIQUE constraint failed: files._data» — тогда берём имя с номером.
      * Возвращает имя, под которым файл реально сохранён.
      */
+    private final java.util.List<String> savedNames = new ArrayList<>();      // под какими именами файлы реально сохранены
+
     private String insertDownload(String name, String mime, File src) throws IOException {
         android.content.ContentResolver r = getContentResolver();
         int dot = name.lastIndexOf('.');
@@ -322,6 +330,7 @@ public class DownloadService extends Service {
                 try { r.delete(u, null, null); } catch (Throwable ignored) { }   // не оставляем пустой огрызок файла
                 throw e;
             }
+            savedNames.add(candidate);
             return candidate;
         }
         throw new IOException("Не удалось создать файл в «Загрузках»" + (last != null ? ": " + last.getMessage() : ""));

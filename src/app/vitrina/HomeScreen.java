@@ -51,7 +51,8 @@ public class HomeScreen extends Screen {
         pill.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { host.openSearch(""); }
         });
-        col.addView(pill, UI.lp(UI.MATCH, 52, 16, 0, 16, 0));
+        final boolean pillBottom = Prefs.searchBottom();
+        if (!pillBottom) col.addView(pill, UI.lp(UI.MATCH, 52, 16, 0, 16, 0));
 
         histBox = UI.col(c);
         col.addView(histBox);
@@ -88,7 +89,12 @@ public class HomeScreen extends Screen {
             load(c, sh[1], slot, st);
         }
         }
-        return sv;
+        if (!pillBottom) return sv;
+        // «Поле поиска внизу»: строка поиска закреплена у нижнего края, прокручивается только содержимое
+        LinearLayout root = UI.col(c);
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.addView(pill, UI.lp(UI.MATCH, 52, 16, 6, 16, 10));
+        return root;
     }
 
     private void load(final Context c, final String query, final FrameLayout slot, final StateView st) {
