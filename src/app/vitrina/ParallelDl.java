@@ -123,12 +123,28 @@ final class ParallelDl {
             throw new IOException(t.getMessage() == null ? "Не удалось скачать файл" : t.getMessage());
         }
 
-        // Склеиваем куски в один файл
+        // Сборка без удвоения места на диске: первый кусок становится файлом, остальные дописываем по порядку и сразу удаляем
+        for (int i = 0; i < n; i++) if (segs[i].length() != want[i]) throw new IOException("Часть файла скачалась не полностью");
+        target.delete();
+        if (segs[0].renameTo(target)) {
+            try (FileOutputStream out = new FileOutputStream(target, true)) {
+                byte[] buf = new byte[131072];
+                for (int i = 1; i < n; i++) {
+                    try (InputStream in = new FileInputStream(segs[i])) {
+                        int r;
+                        while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                    }
+                    segs[i].delete();
+                }
+            }
+            if (target.length() != expected) { target.delete(); throw new IOException("Размер собранного файла не совпал"); }
+            return;
+        }
+        // не удалось переименовать — собираем копированием
         File asm = new File(target.getPath() + ".asm.tmp");
         try (FileOutputStream out = new FileOutputStream(asm)) {
             byte[] buf = new byte[131072];
             for (int i = 0; i < n; i++) {
-                if (segs[i].length() != want[i]) throw new IOException("Часть файла скачалась не полностью");
                 try (InputStream in = new FileInputStream(segs[i])) {
                     int r;
                     while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
@@ -139,9 +155,17 @@ final class ParallelDl {
             throw e;
         }
         if (asm.length() != expected) { asm.delete(); throw new IOException("Размер собранного файла не совпал"); }
-        target.delete();
         if (!asm.renameTo(target)) { asm.delete(); throw new IOException("Не удалось сохранить файл"); }
-        for (File s : segs) s.delete();
+        for (File s2 : segs) s2.delete();
+    }
+
+    /** Убирает временные куски этого файла (например, когда его решили докачивать одним потоком). */
+    static void cleanTemp(File target) {
+        File dir = target.getParentFile();
+        File[] fs = dir == null ? null : dir.listFiles();
+        if (fs == null) return;
+        String prefix = target.getName() + ".";
+        for (File f : fs) if (f.getName().startsWith(prefix) && isTempName(f.getName())) f.delete();
     }
 
     private static void disconnectAll(List<HttpURLConnection> open) {

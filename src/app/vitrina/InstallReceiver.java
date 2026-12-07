@@ -62,7 +62,12 @@ public class InstallReceiver extends BroadcastReceiver {
                 String m = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
                 Installs.set(pkg, new Installs.St(Installs.FAILED,
                         explain(status, m)));
-                Installer.deleteRec(Installer.workDir(c, pkg));
+                Installs.clearSession(pkg);
+                // Файл негодный — удаляем. В остальных случаях (не хватило места, конфликт версий, запрет) он остаётся:
+                // после освобождения места или удаления старой версии повтор не потребует новой загрузки
+                if (status == PackageInstaller.STATUS_FAILURE_INVALID || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) {
+                    Installer.deleteRec(Installer.workDir(c, pkg));
+                }
             }
         }
     }

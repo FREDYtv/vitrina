@@ -26,14 +26,32 @@ final class ApkCache {
 
     /** Запоминает, какой версии соответствуют файлы в папке загрузки. */
     static void stamp(File dir, List<Models.Link> links) {
-        if (Prefs.apkKeepHours() <= 0) return;
         try (FileOutputStream o = new FileOutputStream(new File(dir, SIG))) {
             o.write(sig(links).getBytes("UTF-8"));
         } catch (Throwable ignored) { }
     }
 
-    /** Возвращает готовые файлы из кеша (переносит их в рабочую папку) или null, если подходящих нет. */
+    /** Скачанные файлы той же версии уже лежат в рабочей папке (например, после неудачной установки). */
+    private static List<File> inPlace(Context c, String pkg, List<Models.Link> links) {
+        File w = Installer.workDir(c, pkg), s = new File(w, SIG);
+        if (!s.isFile()) return null;
+        try {
+            byte[] b = new byte[(int) Math.min(s.length(), 65536)];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(s)) { int n = in.read(b); if (n < 0) n = 0; b = java.util.Arrays.copyOf(b, n); }
+            if (!new String(b, "UTF-8").equals(sig(links))) return null;
+            List<File> files = new ArrayList<>();
+            File[] fs = w.listFiles();
+            if (fs != null) for (File f : fs) if (f.isFile() && !f.getName().endsWith(".tmp") && f.length() > 0) files.add(f);
+            return files.isEmpty() ? null : files;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Возвращает готовые файлы (из рабочей папки или из кеша) либо null, если подходящих нет. */
     static List<File> restore(Context c, String pkg, List<Models.Link> links) {
+        List<File> here = inPlace(c, pkg, links);
+        if (here != null) return here;
         long keepMs = Prefs.apkKeepHours() * 3600L * 1000;
         if (keepMs <= 0) return null;
         File d = new File(root(c), pkg), s = new File(d, SIG);
@@ -70,6 +88,7 @@ final class ApkCache {
             root(c).mkdirs();
             s.setLastModified(System.currentTimeMillis());
             if (!w.renameTo(d)) Installer.deleteRec(w);
+            trim(c);
         } else {
             Installer.deleteRec(w);
         }
@@ -86,6 +105,30 @@ final class ApkCache {
             long t = s.isFile() ? s.lastModified() : d.lastModified();
             if (keepMs <= 0 || now - t > keepMs) Installer.deleteRec(d);
         }
+        enforceCap(c);
+    }
+
+    /** Общий размер кеша не больше этого значения: самые старые версии удаляются первыми. */
+    static long maxBytes = 1_000_000_000L;
+
+    private static void enforceCap(Context c) {
+        File[] ds = root(c).listFiles();
+        if (ds == null) return;
+        java.util.Arrays.sort(ds, new java.util.Comparator<File>() {
+            @Override public int compare(File a, File b) { return Long.compare(stamp(a), stamp(b)); }
+        });
+        long total = 0;
+        for (File d : ds) total += dirSize(d);
+        for (File d : ds) {
+            if (total <= maxBytes) break;
+            total -= dirSize(d);
+            Installer.deleteRec(d);
+        }
+    }
+
+    private static long stamp(File d) {
+        File s = new File(d, SIG);
+        return s.isFile() ? s.lastModified() : d.lastModified();
     }
 
     static long size(Context c) {

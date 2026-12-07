@@ -215,6 +215,13 @@ public class DownloadService extends Service {
     private List<File> fetch(String pkg, String label, List<Models.Link> links, boolean resume) throws Exception {
         long total = 0;
         for (Models.Link l : links) total += l.size;
+        if (!resume && total > 0) {
+            long free = getCacheDir().getUsableSpace();
+            long need = total + total / 4 + (32L << 20);
+            if (free > 0 && free < need) {
+                throw new IOException("Не хватает места: нужно около " + Util.size(need) + ", свободно " + Util.size(free) + ". Освободите память и повторите");
+            }
+        }
         File dir = Installer.workDir(this, pkg);
         if (!resume) {
             Installer.deleteRec(dir);
@@ -359,6 +366,7 @@ public class DownloadService extends Service {
             Installs.set(pkg, new Installs.St(Installs.DOWNLOADING, before + have, total));
             return have;
         }
+        if (have > 0) ParallelDl.cleanTemp(target);      // докачиваем одним потоком — куски от параллельной загрузки больше не нужны
         int threads = Prefs.dlThreads();
         if (have == 0 && threads > 1 && expected >= 2 * ParallelDl.MIN_SEG) {
             final long beforeF = before, totalF = total;
