@@ -149,6 +149,15 @@ public class ShotScreen extends Screen {
         return root;
     }
 
+    /** Пульт: стрелки влево и вправо листают скриншоты. */
+    @Override boolean onKey(int k) {
+        if (k != android.view.KeyEvent.KEYCODE_DPAD_LEFT && k != android.view.KeyEvent.KEYCODE_DPAD_RIGHT) return false;
+        if (anim != null && anim.isRunning()) return true;
+        if (k == android.view.KeyEvent.KEYCODE_DPAD_LEFT && idx > 0) settle(-1, 0);
+        else if (k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT && idx < urls.size() - 1) settle(1, 0);
+        return true;
+    }
+
     /** Доводит ленту до ближайшего положения: dir = 0 — возврат на место, ±1 — переход к соседнему снимку. */
     private void settle(final int dir, float speed) {
         final float w = Math.max(1, root.getWidth());

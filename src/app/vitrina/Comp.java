@@ -80,6 +80,24 @@ public class Comp {
         return r;
     }
 
+    /** Кнопка «Каталог: Смартфон / ТВ» — быстро переключает подборки, не заходя в настройки. */
+    static TextView catalogChip(final Context c, final Host host, boolean compact) {
+        String label = compact ? (Prefs.catalogTv() ? "ТВ" : "Тел.") : "Каталог: " + (Prefs.catalogTv() ? "ТВ" : "Смартфон");
+        TextView chip = UI.chip(c, label, true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String[] items = {"Приложения для смартфона", "Приложения для ТВ"};
+                new android.app.AlertDialog.Builder(c).setTitle("Каталог на главной")
+                        .setSingleChoiceItems(items, Prefs.catalogTv() ? 1 : 0, new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int which) {
+                                d.dismiss();
+                                if ((which == 1) != Prefs.catalogTv()) { Prefs.setCatalog(which); host.restartTheme(); }
+                            }
+                        }).show();
+            }
+        });
+        return chip;
+    }
+
     static View topBar(Context c, String title, final Runnable onBack, View... right) {
         LinearLayout r = UI.row(c);
         r.setLayoutParams(new LinearLayout.LayoutParams(UI.MATCH, UI.dp(56)));

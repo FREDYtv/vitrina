@@ -58,7 +58,7 @@ public class SearchScreen extends Screen {
         et.setHint("Поиск приложений");
         et.setHintTextColor(T.text2);
         et.setTextColor(T.text);
-        et.setTextSize(16);
+        et.setTextSize(16 * App.uiScale);
         et.setSingleLine(true);
         et.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         et.setPadding(UI.dp(10), 0, UI.dp(6), 0);
@@ -76,6 +76,7 @@ public class SearchScreen extends Screen {
         field.addView(clearBtn);
         bar.addView(field, UI.lp(0, 48, 0, 0, 0, 0));
         ((LinearLayout.LayoutParams) field.getLayoutParams()).weight = 1;
+        bar.addView(Comp.catalogChip(c, host, true), UI.lp(UI.WRAP, 34, 8, 0, 0, 0));
         if (!embedded) {
             View homeBtn = Comp.homeBtn(c, backBtn);
             if (homeBtn != null) bar.addView(homeBtn);

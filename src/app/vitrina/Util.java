@@ -109,6 +109,15 @@ public class Util {
         if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text));
     }
 
+    /** Это телевизор или приставка (Android TV / Google TV)? Нужно только для подсказки при первом выборе режима. */
+    static boolean isTvDevice(Context c) {
+        try {
+            android.app.UiModeManager um = (android.app.UiModeManager) c.getSystemService(Context.UI_MODE_SERVICE);
+            if (um != null && um.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) return true;
+            return c.getPackageManager().hasSystemFeature("android.software.leanback");
+        } catch (Throwable t) { return false; }
+    }
+
     static boolean isMetered(Context c) {
         try {
             android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);

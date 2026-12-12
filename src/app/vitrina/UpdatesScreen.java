@@ -317,7 +317,7 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
     private void act(Models.Info info) {
         Installs.St st = Installs.get(info.pkg);
         if (st.kind == Installs.PREPARING || st.kind == Installs.DOWNLOADING) { Installs.cancel(info.pkg); return; }
-        if (st.kind == Installs.INSTALLING) return;
+        if (st.kind == Installs.INSTALLING) { Installer.cancelInstall(ctx, info.pkg); return; }
         if (!MainActivity.canInstall(ctx)) { MainActivity.askInstallPermission(host.activity()); return; }
         if (st.kind == Installs.READY) Installer.commitReady(ctx, info.pkg, info.name);
         else DownloadService.start(ctx, info);
@@ -340,7 +340,7 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         switch (st.kind) {
             case Installs.PREPARING: b.setText("Ожидание…"); break;
             case Installs.DOWNLOADING: b.setText(st.percent() >= 0 ? st.percent() + "%" : "…"); break;
-            case Installs.INSTALLING: b.setText("Установка"); break;
+            case Installs.INSTALLING: b.setText("Отмена"); break;
             case Installs.READY: b.setText("Установить"); break;
             case Installs.FAILED: b.setText("Повторить"); break;
             case Installs.SUCCESS: b.setText("Готово"); break;

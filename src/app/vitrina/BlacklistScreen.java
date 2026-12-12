@@ -60,7 +60,7 @@ public class BlacklistScreen extends Screen {
         et.setHint("Фильтр по названию или пакету");
         et.setHintTextColor(T.text2);
         et.setTextColor(T.text);
-        et.setTextSize(16);
+        et.setTextSize(16 * App.uiScale);
         et.setSingleLine(true);
         et.setImeOptions(EditorInfo.IME_ACTION_DONE);
         et.setPadding(UI.dp(10), 0, UI.dp(6), 0);

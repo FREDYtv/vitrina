@@ -14,9 +14,11 @@ public abstract class Screen {
     void onDestroy() { }
     /** true — экран сам обработал «назад». */
     boolean onBack() { return false; }
+    /** Клавиши пульта (стрелки): true — экран обработал нажатие. */
+    boolean onKey(int keyCode) { return false; }
     void onUpdatesChanged() { }
     /** Максимальная ширина содержимого в dp; на планшетах контент центрируется. */
-    int maxWidthDp() { return 760; }
+    int maxWidthDp() { return Prefs.isTv() ? 1600 : 760; }
     /** Размер окна изменился (поворот планшета). */
     void onResize() { }
 }

@@ -37,13 +37,7 @@ public class InstallReceiver extends BroadcastReceiver {
                 break;
             }
             case PackageInstaller.STATUS_SUCCESS:
-                c.getSystemService(NotificationManager.class).cancel(pkg.hashCode());
-                Installs.set(pkg, new Installs.St(Installs.SUCCESS));
-                Installs.clearSession(pkg);
-                ApkCache.keepOrDelete(c, pkg);
-                if (!App.inForeground()) {
-                    Installer.notifyDone(c, pkg, label, "Установлено", Installer.openAppIntent(c, pkg));
-                }
+                Installer.onInstalled(c, pkg, label);
                 break;
             case PackageInstaller.STATUS_FAILURE_ABORTED: {
                 // Пользователь закрыл диалог: файлы оставляем, чтобы повторить без новой загрузки.

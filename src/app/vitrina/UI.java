@@ -49,7 +49,7 @@ public class UI {
     static TextView tv(Context c, String s, float sp, int color, int weight) {
         TextView t = new TextView(c);
         t.setText(s);
-        t.setTextSize(sp);
+        t.setTextSize(sp * App.uiScale);
         t.setTextColor(color);
         if (weight == 1) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         else if (weight == 2) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));

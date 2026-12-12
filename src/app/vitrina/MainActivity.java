@@ -23,6 +23,7 @@ public class MainActivity extends Activity implements Host {
     private LinearLayout nav;
     private View navWrap;
     private boolean railMode;
+    private ModeChooser chooser;
     private final Screen[] tabs = new Screen[3];
     private final View[] tabViews = new View[3];
     private final ArrayList<Screen> stack = new ArrayList<>();
@@ -44,7 +45,7 @@ public class MainActivity extends Activity implements Host {
         if (!T.dark) flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         getWindow().getDecorView().setSystemUiVisibility(flags);
 
-        railMode = getResources().getConfiguration().smallestScreenWidthDp >= 600;   // планшет: навигация слева
+        railMode = Prefs.isTv() || getResources().getConfiguration().smallestScreenWidthDp >= 600;   // планшет и ТВ: навигация слева
         LinearLayout root = railMode ? UI.row(this) : UI.col(this);
         root.setBackgroundColor(T.bg);
         FrameLayout stage = new FrameLayout(this);
@@ -60,6 +61,7 @@ public class MainActivity extends Activity implements Host {
             root.addView(buildNav());
         }
         setContentView(root);
+        if (Prefs.isTv()) Tv.install(this, content, overlay);        // пульт: фокус и рамка у всех кнопок
 
         Updates.restore(this);     // результаты прошлой проверки (список обновлений) не пропадают при перезапуске
         Updates.listener = new Runnable() {
@@ -71,20 +73,21 @@ public class MainActivity extends Activity implements Host {
         int startTab = Prefs.startTab() >= 0 && Prefs.startTab() < 3 ? Prefs.startTab() : Prefs.lastTab();
         selectTab(startTab >= 0 && startTab < 3 ? startTab : 0);
         setBadge(Updates.updates.size());
+        if (Prefs.deviceMode() == -1) showModeChooser();            // первый запуск: смартфон или телевизор?
         if (Prefs.checkOnStart()) {
             App.main.postDelayed(new Runnable() {
                 @Override public void run() { Updates.scanIfStale(MainActivity.this); }
             }, 1500);
         }
 
-        if (Build.VERSION.SDK_INT >= 33 && !Prefs.sp.getBoolean("asked_notif", false)) {
+        if (Build.VERSION.SDK_INT >= 33 && Prefs.deviceMode() != -1 && !Prefs.sp.getBoolean("asked_notif", false)) {
             Prefs.sp.edit().putBoolean("asked_notif", true).apply();
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         }
         if (b == null) handleIntent(getIntent());   // при перезапуске из-за темы ссылку второй раз не открываем
         UpdateJob.schedule(this, false);
         App.main.postDelayed(new Runnable() {
-            @Override public void run() { if (!isFinishing()) { if (CrashLog.exists(MainActivity.this)) CrashLog.askIfAny(MainActivity.this); else showWhatsNew(); } }
+            @Override public void run() { if (!isFinishing()) { if (CrashLog.exists(MainActivity.this)) CrashLog.askIfAny(MainActivity.this); else if (Prefs.deviceMode() != -1) showWhatsNew(); } }
         }, 600);
     }
 
@@ -271,7 +274,31 @@ public class MainActivity extends Activity implements Host {
 
     @Override public void setBadge(int n) { paintNav(); }
 
+    private void showModeChooser() {
+        chooser = new ModeChooser(this, Util.isTvDevice(this), new ModeChooser.Callback() {
+            @Override public void picked(int mode) {
+                Prefs.setDeviceMode(mode);
+                App.applyMode();
+                chooser = null;
+                recreate();
+            }
+        });
+        content.setVisibility(View.INVISIBLE);       // под выбором ничего не должно ловить фокус пульта и касания
+        if (nav != null) nav.setVisibility(View.INVISIBLE);
+        overlay.addView(chooser, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    /** Пульт: стрелки на открытом экране (скриншоты), остальное делает система. */
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && chooser == null) {
+            Screen t = top();
+            if (t != null && t.onKey(e.getKeyCode())) return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
     @Override public void onBackPressed() {
+        if (chooser != null) return;          // пока не выбран режим интерфейса, «Назад» не закрывает выбор
         Screen t = top();
         if (!stack.isEmpty()) { if (!t.onBack()) pop(); return; }
         if (t != null && t.onBack()) return;

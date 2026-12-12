@@ -83,16 +83,60 @@ public class Installer {
                     App.main.post(new Runnable() {
                         @Override public void run() {
                             if (Installs.get(pkg).kind != Installs.INSTALLING) return;
-                            Installs.clearSession(pkg);
-                            try { c.getSystemService(NotificationManager.class).cancel(pkg.hashCode()); } catch (Throwable ignored) { }
-                            List<File> files = listFiles(c, pkg);
-                            if (files.isEmpty()) Installs.set(pkg, new Installs.St(Installs.IDLE));
-                            else { Installs.putReady(pkg, files); Installs.set(pkg, new Installs.St(Installs.READY)); }
+                            resetAfterAbort(c, pkg);
                         }
                     });
                 }
             }
         });
+    }
+
+    /** Общая обработка успешной установки (системный установщик и режим root). */
+    static void onInstalled(Context c, String pkg, String label) {
+        try { c.getSystemService(NotificationManager.class).cancel(pkg.hashCode()); } catch (Throwable ignored) { }
+        Installs.set(pkg, new Installs.St(Installs.SUCCESS));
+        Installs.clearSession(pkg);
+        ApkCache.keepOrDelete(c, pkg);
+        if (!App.inForeground()) notifyDone(c, pkg, label, "Установлено", openAppIntent(c, pkg));
+    }
+
+    /** Возвращает кнопку в исходное положение после отмены установки: файлы остаются «готовыми», если они есть. */
+    static void resetAfterAbort(final Context c, final String pkg) {
+        Runnable r = new Runnable() {
+            @Override public void run() {
+                Installs.clearSession(pkg);
+                try { c.getSystemService(NotificationManager.class).cancel(pkg.hashCode()); } catch (Throwable ignored) { }
+                List<File> files = listFiles(c, pkg);
+                if (files.isEmpty()) Installs.set(pkg, new Installs.St(Installs.IDLE));
+                else { Installs.putReady(pkg, files); Installs.set(pkg, new Installs.St(Installs.READY)); }
+            }
+        };
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) r.run(); else App.main.post(r);
+    }
+
+    /** Кнопка «Отмена» во время установки: закрываем сессию установщика (или root-команду) и сбрасываем состояние. */
+    static void cancelInstall(final Context c, final String pkg) {
+        final Integer id = Installs.sessionOf(pkg);
+        if (id != null) {
+            App.io.execute(new Runnable() {
+                @Override public void run() {
+                    try { c.getPackageManager().getPackageInstaller().abandonSession(id); } catch (Throwable ignored) { }
+                }
+            });
+        }
+        if (RootInstaller.isRunning(pkg)) { Installs.cancel(pkg); RootInstaller.cancel(pkg); return; }   // сбросит commitRoot сам
+        resetAfterAbort(c, pkg);
+    }
+
+    private static void commitRoot(Context c, String pkg, String label, List<File> apks) {
+        Installs.set(pkg, new Installs.St(Installs.INSTALLING, "Установка (root)…"));
+        RootInstaller.Outcome o;
+        try { o = RootInstaller.install(pkg, apks); }
+        catch (IOException e) { o = new RootInstaller.Outcome(String.valueOf(e.getMessage()), false); }
+        if (Installs.isCancelled(pkg)) { Installs.clearCancel(pkg); resetAfterAbort(c, pkg); return; }
+        if (o.error == null) { onInstalled(c, pkg, label); return; }
+        Installs.set(pkg, new Installs.St(Installs.FAILED, o.error));
+        if (o.badFile) deleteRec(workDir(c, pkg));        // остальное (нет места, другая подпись) — файл остаётся для повтора
     }
 
     static void deleteRec(File f) {
@@ -104,6 +148,10 @@ public class Installer {
 
     /** Отправляет файлы в сессию PackageInstaller. Системный диалог подтверждения покажет InstallReceiver. */
     static void commit(Context c, String pkg, String label, List<File> apks) throws IOException {
+        if (Prefs.installerMode() == 2) {
+            if (RootInstaller.available()) { commitRoot(c, pkg, label, apks); return; }
+            Installs.set(pkg, new Installs.St(Installs.INSTALLING, "Root недоступен — обычная установка…"));
+        }
         // Режим «Intent» умеет ставить только один APK; приложения со splits идут через сессию.
         if (Prefs.installerMode() == 1 && apks.size() == 1) { commitIntent(c, pkg, label, apks.get(0)); return; }
         PackageInstaller pi = c.getPackageManager().getPackageInstaller();

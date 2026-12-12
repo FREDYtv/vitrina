@@ -191,7 +191,7 @@ public class DetailScreen extends Screen implements Installs.Listener {
             row.setPadding(UI.dp(16), 0, UI.dp(8), 0);
             for (int i = 0; i < info.shots.size(); i++) {
                 final int idx = i;
-                ImageView iv = new ImageView(c);
+                ImageView iv = new ShotImage(c);          // ширина по пропорциям картинки: горизонтальные скриншоты не обрезаются
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 iv.setBackground(UI.shape(T.surface2, 14));
                 UI.roundClip(iv, 14);
@@ -200,7 +200,7 @@ public class DetailScreen extends Screen implements Installs.Listener {
                     @Override public void onClick(View v) { host.push(new ShotScreen(info.shots, idx)); }
                 });
                 boolean big = c.getResources().getConfiguration().smallestScreenWidthDp >= 600;   // на планшете скриншоты крупнее
-                row.addView(iv, UI.lp(big ? 190 : 140, big ? 338 : 250, 0, 0, 8, 0));
+                row.addView(iv, UI.lp(big ? 190 : 140, Prefs.isTv() ? 230 : big ? 338 : 250, 0, 0, 8, 0));
             }
             hs.addView(row);
             content.addView(hs);
@@ -505,7 +505,12 @@ public class DetailScreen extends Screen implements Installs.Listener {
             return;
         }
         if (st.kind == Installs.INSTALLING) {
-            actionBox.addView(UI.tv(c, st.msg.isEmpty() ? "Установка…" : st.msg, 15, T.text, 1));
+            LinearLayout top = UI.row(c);
+            top.addView(UI.tv(c, st.msg.isEmpty() ? "Установка…" : st.msg, 15, T.text, 1), UI.weight(UI.WRAP, 1));
+            top.addView(UI.button(c, "Отмена", false, new View.OnClickListener() {
+                @Override public void onClick(View v) { Installer.cancelInstall(ctx, pkg); }
+            }));
+            actionBox.addView(top);
             actionBox.addView(UI.tv(c, "Если диалог не появился, проверьте уведомления.", 12.5f, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 0, 4, 0, 0));
             return;
         }
@@ -588,7 +593,25 @@ public class DetailScreen extends Screen implements Installs.Listener {
         renderActions();
     }
 
-    @Override void onShow() { Installs.add(this); renderActions(); }
+    @Override void onShow() {
+        Installs.add(this);
+        renderActions();
+        if (Installs.get(pkg).kind == Installs.SAVED) checkSavedStillThere();
+    }
+
+    /** Файл могли удалить из «Загрузок» (в «Файлах загрузок» или другим приложением): тогда «Сохранено» больше не показываем. */
+    private void checkSavedStillThere() {
+        final Context c = ctx;
+        App.io.execute(new Runnable() {
+            @Override public void run() {
+                java.util.List<String> mine = Prefs.savedNamesFor(pkg);
+                java.util.Set<String> there = DownloadsScreen.savedNames(c);
+                boolean any = false;
+                for (String n : mine) if (there.contains(n)) any = true;
+                if (!any && Installs.get(pkg).kind == Installs.SAVED) Installs.set(pkg, new Installs.St(Installs.IDLE));
+            }
+        });
+    }
     @Override void onHide() { Installs.remove(this); }
     @Override void onDestroy() { alive = false; Installs.remove(this); }
 }

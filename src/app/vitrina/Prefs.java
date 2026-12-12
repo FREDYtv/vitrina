@@ -27,7 +27,8 @@ public class Prefs {
     static void setTv(boolean v) { sp.edit().putBoolean("tv", v).apply(); }
 
     /** 0 — сессия PackageInstaller, 1 — системный установщик через Intent. */
-    static int installerMode() { return sp.getInt("installer", 0); }
+    /** Установщик: 0 — сессия, 1 — Intent, 2 — root (без подтверждения). */
+    static int installerMode() { int v = sp.getInt("installer", 0); return v < 0 || v > 2 ? 0 : v; }
     static void setInstallerMode(int v) { sp.edit().putInt("installer", v).apply(); }
 
     /** Маска источников для проверки обновлений: 1 — магазины, 2 — вручную, 4 — прочие. */
@@ -57,7 +58,7 @@ public class Prefs {
     static void resetSettings() {
         sp.edit().remove("theme").remove("accent").remove("amoled").remove("auto").remove("wifi_only")
                 .remove("tv").remove("upd_all").remove("upd_src").remove("installer").remove("bg_hours").remove("img_mb").remove("show_recent").remove("show_favs").remove("two_rows").remove("check_start").remove("hist_on")
-                .remove("saver").remove("apk_keep_h").remove("home_full").remove("shelves").remove("split_save").remove("pkg_mode").remove("search_bottom").remove("dl_threads").apply();
+                .remove("saver").remove("apk_keep_h").remove("home_full").remove("shelves").remove("split_save").remove("pkg_mode").remove("search_bottom").remove("dl_threads").remove("dl_parallel").remove("catalog").apply();
     }
 
     /** Период фоновой проверки обновлений в часах; 0 — выключено. */
@@ -131,8 +132,17 @@ public class Prefs {
     static int apkKeepHours() { return sp.getInt("apk_keep_h", 24); }
     static void setApkKeepHours(int h) { sp.edit().putInt("apk_keep_h", h).apply(); }
 
-    /** Строка поиска у нижнего края экрана (под большим пальцем). */
-    static boolean searchBottom() { return sp.getBoolean("search_bottom", false); }
+    /** Интерфейс: -1 — ещё не выбран, 0 — смартфон, 1 — телевизор (пульт). Это свойство устройства, в копию настроек не входит. */
+    static int deviceMode() { return sp.getInt("device_mode", -1); }
+    static boolean isTv() { return deviceMode() == 1; }
+    static void setDeviceMode(int m) { sp.edit().putInt("device_mode", m).apply(); }
+
+    /** Какой каталог показывать на главной: смартфон или ТВ. По умолчанию — по режиму интерфейса. */
+    static boolean catalogTv() { int v = sp.getInt("catalog", -1); return v == -1 ? isTv() : v == 1; }
+    static void setCatalog(int v) { sp.edit().putInt("catalog", v).apply(); }
+
+    /** Строка поиска у нижнего края экрана (под большим пальцем); на ТВ не используется. */
+    static boolean searchBottom() { return !isTv() && sp.getBoolean("search_bottom", false); }
     static void setSearchBottom(boolean b) { sp.edit().putBoolean("search_bottom", b).apply(); }
 
     /** Главная страница: true — с категориями и полками, false — только поиск. */
@@ -159,6 +169,19 @@ public class Prefs {
         } catch (Throwable ignored) { }
     }
 
+    /** Имена файлов, которые Витрина сохраняла в «Загрузки» для этого пакета. */
+    static java.util.List<String> savedNamesFor(String pkg) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(sp.getString("saved_meta", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.optJSONObject(i);
+                if (o != null && pkg.equals(o.optString("p"))) out.add(o.optString("f"));
+            }
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
     /** Данные о сохранённом файле или null: {p: пакет, i: ссылка на значок, l: название}. */
     static org.json.JSONObject savedMeta(String fileName) {
         try {
@@ -170,6 +193,10 @@ public class Prefs {
         } catch (Throwable ignored) { }
         return null;
     }
+
+    /** Сколько приложений скачивается одновременно: 1, 2 (по умолчанию) или 3. */
+    static int dlParallel() { int v = sp.getInt("dl_parallel", 2); return v < 1 || v > 3 ? 2 : v; }
+    static void setDlParallel(int v) { sp.edit().putInt("dl_parallel", v).apply(); }
 
     /** Сколько параллельных соединений использовать при скачивании файла: 1, 2, 4 (по умолчанию) или 8. */
     static int dlThreads() { int v = sp.getInt("dl_threads", 4); return v == 1 || v == 2 || v == 8 ? v : 4; }

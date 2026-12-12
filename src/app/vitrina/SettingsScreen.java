@@ -73,6 +73,32 @@ public class SettingsScreen extends Screen {
                         }).show();
             }
         });
+        final String[] uiModes = {"Смартфон", "Телевизор"};
+        Cards.row(c, look, Icons.HOME, "Режим интерфейса", "Смартфон — сенсорное управление. Телевизор — пульт, меню слева, крупные элементы",
+                Cards.value(c, uiModes[Prefs.isTv() ? 1 : 0]), new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(ctx).setTitle("Режим интерфейса")
+                                .setSingleChoiceItems(uiModes, Prefs.isTv() ? 1 : 0, new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int which) {
+                                        d.dismiss();
+                                        if (which != (Prefs.isTv() ? 1 : 0)) { Prefs.setDeviceMode(which); App.applyMode(); host.restartTheme(); }
+                                    }
+                                }).show();
+                    }
+                });
+        final String[] catModes = {"Для смартфона", "Для ТВ"};
+        Cards.row(c, look, Icons.LIST, "Каталог на главной", "Какие подборки показывать. Поиск идёт по всему каталогу RuStore. Быстро переключить можно кнопкой вверху главной и в поиске",
+                Cards.value(c, catModes[Prefs.catalogTv() ? 1 : 0]), new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(ctx).setTitle("Каталог на главной")
+                                .setSingleChoiceItems(catModes, Prefs.catalogTv() ? 1 : 0, new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int which) {
+                                        d.dismiss();
+                                        if ((which == 1) != Prefs.catalogTv()) { Prefs.setCatalog(which); host.restartTheme(); }
+                                    }
+                                }).show();
+                    }
+                });
         Cards.row(c, look, Icons.HOME, "Полная главная страница", "Выключите, чтобы оставить только поиск: без категорий и полок",
                 Cards.toggle(c, Prefs.homeFull(), new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) {
@@ -146,6 +172,16 @@ public class SettingsScreen extends Screen {
                 Cards.toggle(c, Prefs.wifiOnly(), new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setWifiOnly(on); UpdateJob.schedule(ctx, true); }
                 }), null);
+        final String[] parLabels = {"1 приложение", "2 приложения", "3 приложения"};
+        Cards.row(c, dl, Icons.UPDATE, "Одновременные загрузки", "Сколько приложений скачивается сразу, например при «Обновить все». Изменение действует со следующей загрузки",
+                Cards.value(c, parLabels[Prefs.dlParallel() - 1]), new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(ctx).setTitle("Одновременные загрузки")
+                                .setSingleChoiceItems(parLabels, Prefs.dlParallel() - 1, new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setDlParallel(which + 1); render(); }
+                                }).show();
+                    }
+                });
         final String[] thrLabels = {"1 поток", "2 потока", "4 потока", "8 потоков"};
         final int[] thrVals = {1, 2, 4, 8};
         int thrIdx = 2;
@@ -205,14 +241,16 @@ public class SettingsScreen extends Screen {
                                 }).show();
                     }
                 });
-        final String[] modes = {"Сессия (рекомендуется)", "Системный установщик (Intent)"};
-        Cards.row(c, dl, Icons.UPDATE, "Установщик", "Если есть проблемы при установке приложений. Режим Intent не поддерживает приложения из нескольких файлов — для них используется сессия",
-                Cards.value(c, Prefs.installerMode() == 1 ? "Intent" : "Session"), new Runnable() {
+        final String[] modes = {"Сессия (рекомендуется)", "Системный установщик (Intent)", "Root: без подтверждений"};
+        final String[] modeShort = {"Session", "Intent", "Root"};
+        Cards.row(c, dl, Icons.UPDATE, "Установщик", "Session — обычный режим, Intent — если сессия не работает. Root ставит и обновляет без окна подтверждения (нужен root-доступ)",
+                Cards.value(c, modeShort[Prefs.installerMode()]), new Runnable() {
                     @Override public void run() {
                         new AlertDialog.Builder(ctx).setTitle("Установщик")
                                 .setSingleChoiceItems(modes, Prefs.installerMode(), new DialogInterface.OnClickListener() {
                                     @Override public void onClick(DialogInterface d, int which) {
                                         d.dismiss();
+                                        if (which == 2) { askRoot(); return; }
                                         Prefs.setInstallerMode(which);
                                         render();
                                     }
@@ -495,6 +533,31 @@ public class SettingsScreen extends Screen {
             });
             box.addView(thanks);
         }
+    }
+
+    /** Режим root включается осознанно: предупреждение и проверка, что root-доступ действительно выдан. */
+    private void askRoot() {
+        new AlertDialog.Builder(ctx).setTitle("Установка через root")
+                .setMessage("Витрина будет устанавливать и обновлять приложения без окна подтверждения, командами pm под su. "
+                        + "Включайте, только если понимаете, что это значит. Обновление поверх сборки с другой подписью всё равно не пройдёт.\n\n"
+                        + "Нужно выдать Витрине root-доступ (Magisk, KernelSU и т. п.).")
+                .setPositiveButton("Включить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        host.toast("Проверяем root-доступ…");
+                        App.io.execute(new Runnable() {
+                            @Override public void run() {
+                                RootInstaller.forgetCheck();
+                                final boolean ok = RootInstaller.available();
+                                App.main.post(new Runnable() {
+                                    @Override public void run() {
+                                        if (ok) { Prefs.setInstallerMode(2); host.toast("Режим root включён"); render(); }
+                                        else host.toast("Root-доступ не получен. Разрешите Витрине root в менеджере прав");
+                                    }
+                                });
+                            }
+                        });
+                    }
+                }).setNegativeButton("Отмена", null).show();
     }
 
     private String filesValue() {

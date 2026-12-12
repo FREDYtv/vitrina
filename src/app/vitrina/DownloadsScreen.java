@@ -387,7 +387,9 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
                     @Override public void onClick(DialogInterface d, int w) {
                         int n = 0;
                         for (Saved s : all) {
-                            try { if (ctx.getContentResolver().delete(s.uri, null, null) > 0) n++; } catch (Throwable ignored) { }
+                            try {
+                                if (ctx.getContentResolver().delete(s.uri, null, null) > 0) { n++; forgetSaved(s.name); }
+                            } catch (Throwable ignored) { }
                         }
                         host.toast("Удалено: " + n + " из " + all.size());
                         refresh();
@@ -407,12 +409,33 @@ public class DownloadsScreen extends Screen implements Installs.Listener {
         return n;
     }
 
+    /** Имена файлов, которые Витрина сохранила в «Загрузки» и которые там ещё лежат. */
+    static java.util.Set<String> savedNames(Context c) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (Build.VERSION.SDK_INT < 29) return out;
+        try (Cursor q = c.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, MediaStore.MediaColumns.OWNER_PACKAGE_NAME + " = ?",
+                new String[]{c.getPackageName()}, null)) {
+            while (q != null && q.moveToNext()) out.add(q.getString(0));
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    /** Файл удалён из «Загрузок»: если страница приложения показывала «Сохранено», возвращаем обычное состояние. */
+    private void forgetSaved(String fileName) {
+        org.json.JSONObject m = Prefs.savedMeta(fileName);
+        if (m == null) return;
+        String pkg = m.optString("p");
+        if (!pkg.isEmpty() && Installs.get(pkg).kind == Installs.SAVED) Installs.set(pkg, new Installs.St(Installs.IDLE));
+    }
+
     private void deleteSaved(final Saved s) {
         new AlertDialog.Builder(ctx).setTitle("Удалить файл?").setMessage(s.name)
                 .setPositiveButton("Удалить", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         try {
                             ctx.getContentResolver().delete(s.uri, null, null);
+                            forgetSaved(s.name);
                         } catch (Throwable t) {
                             host.toast("Файл не удалось удалить отсюда: удалите его в приложении «Файлы»");
                         }

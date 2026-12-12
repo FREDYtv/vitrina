@@ -27,10 +27,13 @@ import java.util.zip.ZipFile;
 /** Скачивает пакеты по очереди, распаковывает zip → apk и отдаёт установщику. */
 public class DownloadService extends Service {
     private static final int NOTIF_ID = 1001;
-    private final ExecutorService queue = Executors.newSingleThreadExecutor();
+    private final ExecutorService queue = Executors.newFixedThreadPool(Prefs.dlParallel());
     private final AtomicInteger pending = new AtomicInteger();
     private NotificationManager nm;
-    private long lastUi, lastNotif;
+    private long lastNotif;
+    private final java.util.Map<String, Long> lastUiAt = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, Integer> activePct = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, String> activeLabel = new java.util.concurrent.ConcurrentHashMap<>();
 
     static class Cancelled extends RuntimeException { }
 
@@ -131,6 +134,8 @@ public class DownloadService extends Service {
                     try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable ignored) { }
                     try { if (wf != null && wf.isHeld()) wf.release(); } catch (Throwable ignored) { }
                     Installs.clearCancel(pkg);
+                    activePct.remove(pkg); activeLabel.remove(pkg); lastUiAt.remove(pkg);
+                    if (pending.get() > 1) refreshNotification(true);
                     if (pending.decrementAndGet() <= 0) {
                         // проверяем ещё раз в главном потоке: новая загрузка могла прийти за миг до этого
                         App.main.post(new Runnable() {
@@ -193,9 +198,9 @@ public class DownloadService extends Service {
         check(pkg);
 
         if (saveOnly) {
-            savedNames.clear();
-            String where = saveToDownloads(apks, label, ver);
-            Prefs.rememberSaved(new ArrayList<>(savedNames), pkg, icons.get(pkg), label);
+            List<String> savedNames = new ArrayList<>();       // под какими именами файлы реально сохранены
+            String where = saveToDownloads(apks, label, ver, savedNames);
+            Prefs.rememberSaved(savedNames, pkg, icons.get(pkg), label);
             ApkCache.keepOrDelete(this, pkg);
             Installs.set(pkg, new Installs.St(Installs.SAVED, where));
             Installer.notifyAction(this, pkg, label, "Сохранено: " + where,
@@ -254,7 +259,7 @@ public class DownloadService extends Service {
      * Копирует APK прямо в «Загрузки» через MediaStore, без вложенной папки. Одно приложение — один .apk;
      * приложение из нескольких частей (splits) упаковывается в .apks или, по настройке, сохраняется отдельными .apk.
      */
-    private String saveToDownloads(List<File> all, String label, String ver) throws IOException {
+    private String saveToDownloads(List<File> all, String label, String ver, List<String> names) throws IOException {
         // В архиве RuStore бывает готовый универсальный APK («UNIVERSAL_APK_…»): как раз его отдают другие клиенты.
         // Если он есть, сохраняем только его, одним файлом .apk, а не весь набор частей.
         List<File> apks = all;
@@ -269,12 +274,12 @@ public class DownloadService extends Service {
         String stem = base + (v.isEmpty() ? "" : "_" + v);
         String apkMime = "application/vnd.android.package-archive";
         if (apks.size() == 1) {
-            return "Загрузки/" + insertDownload(stem + ".apk", apkMime, apks.get(0));
+            return "Загрузки/" + insertDownload(stem + ".apk", apkMime, apks.get(0), names);
         }
         if (Prefs.splitSave() == 1) {
             String first = null;
             for (int i = 0; i < apks.size(); i++) {
-                String n = insertDownload(stem + "_part" + (i + 1) + ".apk", apkMime, apks.get(i));
+                String n = insertDownload(stem + "_part" + (i + 1) + ".apk", apkMime, apks.get(i), names);
                 if (first == null) first = n;
             }
             return "Загрузки/" + first + " и ещё " + (apks.size() - 1);
@@ -294,7 +299,7 @@ public class DownloadService extends Service {
                     z.closeEntry();
                 }
             }
-            savedName = insertDownload(stem + ".apks", "application/octet-stream", tmp);
+            savedName = insertDownload(stem + ".apks", "application/octet-stream", tmp, names);
         } finally {
             tmp.delete();
         }
@@ -306,9 +311,7 @@ public class DownloadService extends Service {
      * или от другого приложения), система отвечает «UNIQUE constraint failed: files._data» — тогда берём имя с номером.
      * Возвращает имя, под которым файл реально сохранён.
      */
-    private final java.util.List<String> savedNames = new ArrayList<>();      // под какими именами файлы реально сохранены
-
-    private String insertDownload(String name, String mime, File src) throws IOException {
+    private String insertDownload(String name, String mime, File src, List<String> names) throws IOException {
         android.content.ContentResolver r = getContentResolver();
         int dot = name.lastIndexOf('.');
         String stem = dot > 0 ? name.substring(0, dot) : name;
@@ -337,24 +340,49 @@ public class DownloadService extends Service {
                 try { r.delete(u, null, null); } catch (Throwable ignored) { }   // не оставляем пустой огрызок файла
                 throw e;
             }
-            savedNames.add(candidate);
+            names.add(candidate);
             return candidate;
         }
         throw new IOException("Не удалось создать файл в «Загрузках»" + (last != null ? ": " + last.getMessage() : ""));
     }
 
-    /** Прогресс из нескольких потоков: обновляем экран и уведомление не чаще, чем раз в 120 и 700 мс. */
-    private synchronized void report(String pkg, String label, long before, long done, long total) {
+    /**
+     * Прогресс загрузки: экран обновляем не чаще раза в 120 мс на приложение, уведомление — раз в 700 мс на все.
+     * Когда качается несколько приложений, в уведомлении общий итог.
+     */
+    private void report(String pkg, String label, long before, long done, long total) {
         long now = System.currentTimeMillis();
-        if (now - lastUi > 120) {
-            lastUi = now;
+        Long last = lastUiAt.get(pkg);
+        if (last == null || now - last > 120) {
+            lastUiAt.put(pkg, now);
             Installs.set(pkg, new Installs.St(Installs.DOWNLOADING, before + done, total));
         }
-        if (now - lastNotif > 700) {
-            lastNotif = now;
-            int pct = total > 0 ? (int) Math.min(100, (before + done) * 100 / total) : -1;
-            nm.notify(NOTIF_ID, notification(label, pct, 0));
+        int pct = total > 0 ? (int) Math.min(100, (before + done) * 100 / total) : -1;
+        activePct.put(pkg, pct);
+        activeLabel.put(pkg, label);
+        refreshNotification(false);
+    }
+
+    private synchronized void refreshNotification(boolean force) {
+        long now = System.currentTimeMillis();
+        if (!force && now - lastNotif < 700) return;
+        lastNotif = now;
+        int n = activePct.size();
+        if (n == 0) return;
+        int queued = Math.max(0, pending.get() - n);
+        String label;
+        int pct;
+        if (n == 1) {
+            String k = activePct.keySet().iterator().next();
+            label = activeLabel.get(k);
+            pct = activePct.get(k);
+        } else {
+            long sum = 0; int known = 0;
+            for (int v : activePct.values()) if (v >= 0) { sum += v; known++; }
+            pct = known > 0 ? (int) (sum / known) : -1;
+            label = "Загрузка приложений: " + n;
         }
+        try { nm.notify(NOTIF_ID, notification(label == null ? "Витрина" : label, pct, queued)); } catch (Throwable ignored) { }
     }
 
     private void check(String pkg) { if (Installs.isCancelled(pkg)) throw new Cancelled(); }
@@ -409,16 +437,7 @@ public class DownloadService extends Service {
                     out.write(buf, 0, n);
                     written += n;
                     if (Installs.isCancelled(pkg)) throw new Cancelled();
-                    long now = System.currentTimeMillis();
-                    if (now - lastUi > 120) {
-                        lastUi = now;
-                        Installs.set(pkg, new Installs.St(Installs.DOWNLOADING, before + written, total));
-                    }
-                    if (now - lastNotif > 700) {
-                        lastNotif = now;
-                        int pct = total > 0 ? (int) Math.min(100, (before + written) * 100 / total) : -1;
-                        nm.notify(NOTIF_ID, notification(label, pct, 0));
-                    }
+                    report(pkg, label, before, written, total);
                 }
             }
             Installs.set(pkg, new Installs.St(Installs.DOWNLOADING, before + written, total));

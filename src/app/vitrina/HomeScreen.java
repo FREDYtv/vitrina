@@ -21,13 +21,22 @@ public class HomeScreen extends Screen {
     /** По умолчанию: прежние семь полок плюс нейросети, покупки, образование и госуслуги. */
     static final int DEFAULT_MASK = (1 << 0) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7)
             | (1 << 8) | (1 << 9) | (1 << 11) | (1 << 15);
+    /** Подборки для ТВ: поиск по каталогу RuStore (отдельного ТВ-фильтра в API нет), запросы подобраны под телевизор. */
+    static final String[][] TV_SHELVES = {
+            {"Приложения для Android TV", "android tv"}, {"Онлайн-кинотеатры", "кинотеатр тв"}, {"ТВ и IPTV", "iptv"},
+            {"Видеоплееры", "видеоплеер тв"}, {"Музыка", "музыка тв"}, {"Игры для ТВ", "игры тв"},
+            {"Браузеры", "браузер тв"}, {"Лаунчеры и оболочки", "лаунчер тв"}, {"Утилиты для ТВ", "файловый менеджер тв"}};
+    static final String[][] TV_CATS = {
+            {"Android TV", "android tv"}, {"Кино", "кинотеатр"}, {"IPTV", "iptv"}, {"Плееры", "плеер"},
+            {"Спорт", "спорт тв"}, {"Детям", "мультики дети"}, {"Игры", "игры тв"}, {"Музыка", "музыка"}};
+
     private static final String[][] CATS = {
             {"Мессенджеры", "мессенджер"}, {"Соцсети", "социальная сеть"}, {"Банки", "банк"}, {"Игры", "игры"},
             {"Видео", "видео"}, {"Музыка", "музыка"}, {"Карты", "карты"}, {"Браузеры", "браузер"},
             {"Покупки", "магазин"}, {"Образование", "обучение"}, {"Здоровье", "здоровье"}, {"Такси", "такси"},
             {"Нейросети", "нейросеть"}, {"Госуслуги", "госуслуги"}, {"Фото", "фоторедактор"}, {"Книги", "книги"}};
 
-    @Override int maxWidthDp() { return 1000; }
+    @Override int maxWidthDp() { return Prefs.isTv() ? 1600 : 1000; }
 
     private LinearLayout histBox, favBox, recentBox;
     private boolean alive = true;
@@ -39,9 +48,12 @@ public class HomeScreen extends Screen {
         col.setPadding(0, UI.dp(8), 0, UI.dp(24));
         sv.addView(col);
 
+        LinearLayout head = UI.row(c);
         TextView title = UI.tv(c, "Витрина", 30, T.text, 2);
-        col.addView(title, UI.lp(UI.WRAP, UI.WRAP, 20, 12, 20, 0));
-        col.addView(UI.tv(c, "Каталог RuStore · без рекламы и трекеров", 13.5f, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 20, 2, 20, 14));
+        head.addView(title, UI.weight(UI.WRAP, 1));
+        head.addView(Comp.catalogChip(c, host, false), UI.lp(UI.WRAP, 34, 8, 0, 0, 0));
+        col.addView(head, UI.lp(UI.MATCH, UI.WRAP, 20, 12, 20, 0));
+        col.addView(UI.tv(c, Prefs.catalogTv() ? "Подборки для ТВ · без рекламы и трекеров" : "Каталог RuStore · без рекламы и трекеров", 13.5f, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 20, 2, 20, 14));
 
         LinearLayout pill = UI.row(c);
         pill.setPadding(UI.dp(16), 0, UI.dp(16), 0);
@@ -67,7 +79,7 @@ public class HomeScreen extends Screen {
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout chips = UI.row(c);
         chips.setPadding(UI.dp(16), 0, UI.dp(16), 0);
-        for (final String[] cat : CATS) {
+        for (final String[] cat : (Prefs.catalogTv() ? TV_CATS : CATS)) {
             chips.addView(UI.chip(c, cat[0], false, new View.OnClickListener() {
                 @Override public void onClick(View v) { host.openSearch(cat[1]); }
             }), UI.lp(UI.WRAP, 38, 0, 0, 8, 0));
@@ -75,10 +87,14 @@ public class HomeScreen extends Screen {
         hs.addView(chips);
         col.addView(hs);
 
-        int mask = Prefs.shelfMask();
-        for (int si = 0; si < SHELVES.length; si++) {
-            if ((mask & (1 << si)) == 0) continue;
-            final String[] sh = SHELVES[si];
+        java.util.List<String[]> shown = new java.util.ArrayList<>();
+        if (Prefs.catalogTv()) {
+            for (String[] s : TV_SHELVES) shown.add(s);
+        } else {
+            int mask = Prefs.shelfMask();
+            for (int si = 0; si < SHELVES.length; si++) if ((mask & (1 << si)) != 0) shown.add(SHELVES[si]);
+        }
+        for (final String[] sh : shown) {
             col.addView(Comp.sectionTitle(c, sh[0], "Все", new Runnable() {
                 @Override public void run() { host.openSearch(sh[1]); }
             }));
