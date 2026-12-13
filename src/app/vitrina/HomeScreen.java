@@ -58,6 +58,7 @@ public class HomeScreen extends Screen {
         LinearLayout pill = UI.row(c);
         pill.setPadding(UI.dp(16), 0, UI.dp(16), 0);
         UI.pressStroke(pill, T.surface, T.outline, 14);
+        Tv.prefer(pill);                      // пульт: на главной фокус сразу на строке поиска
         pill.addView(UI.icon(c, Icons.SEARCH, T.text2, 22));
         pill.addView(UI.tv(c, "Поиск приложений", 16, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 12, 0, 0, 0));
         pill.setOnClickListener(new View.OnClickListener() {

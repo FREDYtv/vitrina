@@ -180,6 +180,7 @@ public class DetailScreen extends Screen implements Installs.Listener {
         actionBox = UI.col(c);
         actionBox.setPadding(UI.dp(16), UI.dp(4), UI.dp(16), UI.dp(4));
         content.addView(actionBox);
+        Tv.prefer(actionBox);                 // пульт: при открытии страницы фокус на главной кнопке
         renderActions();
 
         // --- скриншоты ---

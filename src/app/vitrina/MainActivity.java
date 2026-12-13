@@ -298,7 +298,14 @@ public class MainActivity extends Activity implements Host {
     /** Пульт: стрелки на открытом экране (скриншоты), остальное делает система. */
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
         if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && chooser == null) {
-            if (Prefs.isTv()) Tv.noteKey(e.getKeyCode());
+            if (Prefs.isTv()) {
+                Tv.noteKey(e.getKeyCode());
+                if (e.getKeyCode() == android.view.KeyEvent.KEYCODE_DPAD_RIGHT && Tv.enterContent(this)) return true;
+                if (e.getKeyCode() == android.view.KeyEvent.KEYCODE_MENU) {          // «Меню» на пульте = долгое нажатие на выбранном элементе
+                    View f = getCurrentFocus();
+                    if (f != null && f.isLongClickable() && f.performLongClick()) return true;
+                }
+            }
             Screen t = top();
             if (t != null && t.onKey(e.getKeyCode())) return true;
         }
@@ -359,6 +366,7 @@ public class MainActivity extends Activity implements Host {
 
     @Override protected void onDestroy() {
         if (Updates.listener != null) Updates.listener = null;
+        Tv.release(this);
         for (Screen s : stack) s.onDestroy();
         for (Screen s : tabs) if (s != null) s.onDestroy();
         super.onDestroy();

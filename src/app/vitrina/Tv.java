@@ -101,7 +101,7 @@ final class Tv {
         if (f instanceof EditText) return;
         if (f != null && f.isShown() && f.isFocusable()) return;
         View layer = topLayer();
-        View t = layer == null ? null : first(layer);
+        View t = layer == null ? null : startElement(layer);
         if (t != null) t.requestFocus();
     }
 
@@ -118,13 +118,61 @@ final class Tv {
         return contentRef;
     }
 
+    private static final WeakHashMap<View, Boolean> preferred = new WeakHashMap<>();
+
+    /** Отмечает контейнер, где лежит главное действие экрана: фокус при открытии ставится туда, а не на «назад». */
+    static void prefer(View v) { preferred.put(v, Boolean.TRUE); }
+
+    private static View findPreferred(View v) {
+        if (preferred.containsKey(v)) {
+            View f = first(v);
+            if (f != null) return f;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View r = findPreferred(g.getChildAt(i));
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
+    private static View startElement(View layer) {
+        View t = findPreferred(layer);
+        return t != null ? t : first(layer);
+    }
+
+    /** «Вправо» из левой панели: на то место экрана, где вы были (а не на ближайший по геометрии элемент). */
+    static boolean enterContent(Activity a) {
+        View f = a.getCurrentFocus();
+        if (navView == null || f == null || !inside(f, navView)) return false;
+        View layer = topLayer();
+        if (layer == null) return false;
+        List<View> fs = new ArrayList<>();
+        collect(layer, fs);
+        if (fs.isEmpty()) return false;
+        Integer was = lastByLayer.get(layer);
+        View t = was != null ? fs.get(Math.max(0, Math.min(was, fs.size() - 1))) : startElement(layer);
+        if (t == null) return false;
+        inContent = true;
+        t.requestFocus();
+        return true;
+    }
+
+    /** Активность закрыта: не держим ссылки на её виды. */
+    static void release(Activity a) {
+        if (contentRef == null || contentRef.getContext() != a) return;      // уже подключена новая активность — её ссылки не трогаем
+        navView = null; contentRef = null; overlayRef = null; stackRef = null; inContent = false;
+    }
+
     /** Открыли новый экран: ставим фокус на его первый элемент (старый экран под ним фокус не принимает). */
     static void focusTop() {
         App.main.postDelayed(new Runnable() {
             @Override public void run() {
                 View layer = topLayer();
                 if (layer == null) return;
-                View t = first(layer);
+                View t = startElement(layer);
                 if (t != null) t.requestFocus();
             }
         }, 100);
