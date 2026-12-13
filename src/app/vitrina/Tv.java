@@ -10,6 +10,9 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.EditText;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.WeakHashMap;
 
 /**
@@ -21,6 +24,17 @@ final class Tv {
 
     private static final WeakHashMap<View, Boolean> done = new WeakHashMap<>();
     private static boolean pending;
+
+    // Фокус и левая панель: при перерисовке экрана система отдаёт фокус первому элементу окна, то есть панели
+    private static View navView;
+    private static ViewGroup contentRef, overlayRef;
+    private static boolean inContent;
+    private static long leftKeyAt;
+
+    /** Нажатие клавиши пульта: «влево» — это осознанный переход в левую панель. */
+    static void noteKey(int keyCode) {
+        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) leftKeyAt = System.currentTimeMillis();
+    }
 
     /** Рамка вокруг элемента, на котором стоит фокус. */
     static Drawable ring() {
@@ -46,6 +60,10 @@ final class Tv {
     }
 
     private static boolean candidate(View v) {
+        if (v instanceof TextView && ((TextView) v).isTextSelectable()) {
+            ((TextView) v).setTextIsSelectable(false);      // не кнопка: такой текст перехватывал бы стрелки пульта
+            return false;
+        }
         if (!v.isClickable() || !v.isEnabled() || v.getVisibility() != View.VISIBLE) return false;
         // Подложки на весь экран (затемнение, окно экрана) фокуса не получают, только настоящие кнопки и карточки
         View rootView = v.getRootView();
@@ -82,13 +100,94 @@ final class Tv {
         View f = a.getCurrentFocus();
         if (f instanceof EditText) return;
         if (f != null && f.isShown() && f.isFocusable()) return;
-        View layer = overlay.getChildCount() > 0 ? overlay.getChildAt(overlay.getChildCount() - 1) : content;
-        View t = first(layer);
+        View layer = topLayer();
+        View t = layer == null ? null : first(layer);
         if (t != null) t.requestFocus();
     }
 
-    static void install(final Activity a, final ViewGroup content, final ViewGroup overlay) {
+    private static boolean inside(View v, View ancestor) {
+        for (View p = v; p != null; p = p.getParent() instanceof View ? (View) p.getParent() : null) if (p == ancestor) return true;
+        return false;
+    }
+
+    private static List<View> stackRef;
+    private static final WeakHashMap<View, Integer> lastByLayer = new WeakHashMap<>();   // где стоял фокус на каждом экране
+
+    private static View topLayer() {
+        if (stackRef != null && !stackRef.isEmpty()) return stackRef.get(stackRef.size() - 1);
+        return contentRef;
+    }
+
+    /** Открыли новый экран: ставим фокус на его первый элемент (старый экран под ним фокус не принимает). */
+    static void focusTop() {
+        App.main.postDelayed(new Runnable() {
+            @Override public void run() {
+                View layer = topLayer();
+                if (layer == null) return;
+                View t = first(layer);
+                if (t != null) t.requestFocus();
+            }
+        }, 100);
+    }
+
+    /** Элементы открытого экрана, на которые можно поставить фокус, в порядке обхода. */
+    private static void collect(View v, List<View> out) {
+        boolean leafOrButton = !(v instanceof ViewGroup) || v.isClickable();
+        if (leafOrButton && v.isShown() && v.isFocusable() && v.getWidth() > 0 && v.getHeight() > 0) out.add(v);
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collect(g.getChildAt(i), out);
+        }
+    }
+
+    /** Возвращает фокус на то же по счёту место открытого экрана (после перерисовки списка). */
+    private static void restoreContentFocus(final Activity a, final int attempt) {
+        View layer = topLayer();
+        List<View> fs = new ArrayList<>();
+        if (layer != null) collect(layer, fs);
+        if (fs.isEmpty()) {
+            if (attempt < 4) App.main.postDelayed(new Runnable() {
+                @Override public void run() { restoreContentFocus(a, attempt + 1); }
+            }, 100);
+            return;
+        }
+        Integer was = lastByLayer.get(layer);
+        fs.get(Math.max(0, Math.min(was == null ? 0 : was, fs.size() - 1))).requestFocus();
+    }
+
+    static void install(final Activity a, final ViewGroup content, final ViewGroup overlay, View nav, List<View> stackViews) {
+        navView = nav;
+        contentRef = content;
+        overlayRef = overlay;
+        stackRef = stackViews;
+        inContent = false;
         final View decor = a.getWindow().getDecorView();
+        decor.getViewTreeObserver().addOnGlobalFocusChangeListener(new ViewTreeObserver.OnGlobalFocusChangeListener() {
+            @Override public void onGlobalFocusChanged(View oldFocus, View newFocus) {
+                if (newFocus == null || navView == null) return;
+                if (!inside(newFocus, navView)) {
+                    inContent = true;
+                    View layer = topLayer();
+                    if (layer != null) {
+                        List<View> fs = new ArrayList<>();
+                        collect(layer, fs);
+                        int i = fs.indexOf(newFocus);
+                        if (i >= 0) lastByLayer.put(layer, i);
+                    }
+                    return;
+                }
+                // Фокус попал в левую панель. Это нормально, если пользователь нажал «влево» или уже был в панели.
+                boolean wanted = System.currentTimeMillis() - leftKeyAt < 700 || !inContent;
+                if (wanted) { inContent = false; return; }
+                // Иначе экран перерисовался, и система сама отдала фокус панели: возвращаем его на прежнее место
+                App.main.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        View f = a.getCurrentFocus();
+                        if (f != null && inside(f, navView) && System.currentTimeMillis() - leftKeyAt >= 700) restoreContentFocus(a, 0);
+                    }
+                }, 120);
+            }
+        });
         decor.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
             @Override public void onGlobalLayout() {
                 if (pending) return;

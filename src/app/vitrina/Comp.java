@@ -137,7 +137,7 @@ public class Comp {
         r.setGravity(Gravity.TOP);
         r.addView(UI.tv(c, k, 14, T.text2, 0), UI.weight(UI.WRAP, 0.38f));
         TextView vv = UI.tv(c, v, 14.5f, T.text, 0);
-        vv.setTextIsSelectable(true);
+        vv.setTextIsSelectable(!Prefs.isTv());          // на ТВ выделяемый текст перехватывает стрелки пульта
         r.addView(vv, UI.weight(UI.WRAP, 0.62f));
         return r;
     }

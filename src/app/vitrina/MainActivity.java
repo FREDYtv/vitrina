@@ -61,7 +61,7 @@ public class MainActivity extends Activity implements Host {
             root.addView(buildNav());
         }
         setContentView(root);
-        if (Prefs.isTv()) Tv.install(this, content, overlay);        // пульт: фокус и рамка у всех кнопок
+        if (Prefs.isTv()) Tv.install(this, content, overlay, nav, stackViews);        // пульт: фокус и рамка у всех кнопок
 
         Updates.restore(this);     // результаты прошлой проверки (список обновлений) не пропадают при перезапуске
         Updates.listener = new Runnable() {
@@ -231,6 +231,10 @@ public class MainActivity extends Activity implements Host {
         overlay.addView(w, new FrameLayout.LayoutParams(-1, -1));
         stack.add(s);
         stackViews.add(w);
+        if (Prefs.isTv()) {                                // пульт: экран под открытым не должен принимать фокус
+            content.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            Tv.focusTop();
+        }
         setNavVisible(false);
         w.setAlpha(0f);
         w.setTranslationX(UI.dp(36));
@@ -255,7 +259,10 @@ public class MainActivity extends Activity implements Host {
         w.animate().alpha(0f).translationX(UI.dp(36)).setDuration(150).withEndAction(new Runnable() {
             @Override public void run() { overlay.removeView(w); s.onDestroy(); }
         }).start();
-        if (stack.isEmpty()) setNavVisible(true);
+        if (stack.isEmpty()) {
+            setNavVisible(true);
+            if (Prefs.isTv()) content.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+        }
         Screen t = top();
         if (t != null) t.onShow();
     }
@@ -291,6 +298,7 @@ public class MainActivity extends Activity implements Host {
     /** Пульт: стрелки на открытом экране (скриншоты), остальное делает система. */
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
         if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && chooser == null) {
+            if (Prefs.isTv()) Tv.noteKey(e.getKeyCode());
             Screen t = top();
             if (t != null && t.onKey(e.getKeyCode())) return true;
         }
