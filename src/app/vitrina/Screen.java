@@ -14,6 +14,9 @@ public abstract class Screen {
     void onDestroy() { }
     /** true — экран сам обработал «назад». */
     boolean onBack() { return false; }
+    /** Каталог (смартфон / ТВ) сменили, экран может обновить содержимое. */
+    void onCatalogChanged() { }
+
     /** Клавиши пульта (стрелки): true — экран обработал нажатие. */
     boolean onKey(int keyCode) { return false; }
     void onUpdatesChanged() { }

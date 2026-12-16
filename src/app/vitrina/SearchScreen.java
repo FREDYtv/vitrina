@@ -257,6 +257,11 @@ public class SearchScreen extends Screen {
 
     // ---------- результаты ----------
 
+    /** Каталог сменили, пока открыт поиск: остаёмся на экране и заново показываем результаты по тому же запросу. */
+    @Override void onCatalogChanged() {
+        if (resultsMode && query != null && !query.isEmpty()) submit(query);
+    }
+
     private void submit(String raw) {
         final String q = raw.trim();
         if (q.isEmpty()) return;
@@ -292,6 +297,7 @@ public class SearchScreen extends Screen {
             @Override public void run() {
                 try {
                     final Models.Page<Models.Brief> r = Api.search(q, p, 20);
+                    if (Prefs.catalogTv()) TvCatalog.resolve(r.items);       // каталог ТВ: узнаём у RuStore, что подходит телевизору
                     App.main.post(new Runnable() {
                         @Override public void run() {
                             if (!alive || id != reqId) return;
@@ -335,6 +341,7 @@ public class SearchScreen extends Screen {
     // ---------- фильтры результатов ----------
 
     private boolean passes(Models.Brief b) {
+        if (TvCatalog.hidden(b)) return false;             // каталог ТВ: только то, что RuStore помечает как подходящее для ТВ
         if (fRating && b.rating < 4.0) return false;
         if (fNew || fInst) {
             boolean inst = Util.installedVersion(ctx, b.pkg) >= 0;

@@ -86,15 +86,18 @@ public class SettingsScreen extends Screen {
                                 }).show();
                     }
                 });
-        final String[] catModes = {"Для смартфона", "Для ТВ"};
-        Cards.row(c, look, Icons.LIST, "Каталог на главной", "Какие подборки показывать. Поиск идёт по всему каталогу RuStore. Быстро переключить можно кнопкой вверху главной и в поиске",
-                Cards.value(c, catModes[Prefs.catalogTv() ? 1 : 0]), new Runnable() {
+        final String[] catModes = {"Для смартфона", "Для ТВ: только подходящие", "Для ТВ: все"};
+        Cards.row(c, look, Icons.LIST, "Каталог на главной", "«Для ТВ» показывает приложения, которые RuStore помечает как подходящие для телевизора. Быстро переключить можно кнопкой вверху главной и в поиске",
+                Cards.value(c, catModes[Prefs.catalogMode()]), new Runnable() {
                     @Override public void run() {
                         new AlertDialog.Builder(ctx).setTitle("Каталог на главной")
-                                .setSingleChoiceItems(catModes, Prefs.catalogTv() ? 1 : 0, new DialogInterface.OnClickListener() {
+                                .setSingleChoiceItems(catModes, Prefs.catalogMode(), new DialogInterface.OnClickListener() {
                                     @Override public void onClick(DialogInterface d, int which) {
                                         d.dismiss();
-                                        if ((which == 1) != Prefs.catalogTv()) { Prefs.setCatalog(which); host.restartTheme(); }
+                                        if (which == Prefs.catalogMode()) return;
+                                        Prefs.setCatalog(which);
+                                        host.catalogChanged();
+                                        render();
                                     }
                                 }).show();
                     }

@@ -13,6 +13,8 @@ public interface Host {
     void openSearch(String query);
     void toast(String s);
     void restartTheme();
+    /** Каталог (смартфон / ТВ) сменили: главная пересобирается, открытые экраны остаются на месте. */
+    void catalogChanged();
     void setBadge(int n);
     Activity activity();
 }

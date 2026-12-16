@@ -148,7 +148,7 @@ public class DetailScreen extends Screen implements Installs.Listener {
         if (rightCol != null) rightCol.removeAllViews();
         content = leftCol;
         String cat = info.cats.isEmpty() ? "" : info.cats.get(0);
-        content.addView(header(info.icon, info.name, info.company, cat));
+        content.addView(header(info.iconFor(), info.name, info.company, cat));
 
         // --- сводка ---
         List<String[]> cells = new ArrayList<>();
@@ -184,21 +184,23 @@ public class DetailScreen extends Screen implements Installs.Listener {
         renderActions();
 
         // --- скриншоты ---
-        if (!info.shots.isEmpty()) {
+        final java.util.List<String> shownShots = info.shotsFor();         // в каталоге ТВ — скриншоты для ТВ, если они есть
+        if (!shownShots.isEmpty()) {
             content.addView(Comp.sectionTitle(c, "Скриншоты", null, null));
             HorizontalScrollView hs = new HorizontalScrollView(c);
             hs.setHorizontalScrollBarEnabled(false);
             LinearLayout row = UI.row(c);
             row.setPadding(UI.dp(16), 0, UI.dp(8), 0);
-            for (int i = 0; i < info.shots.size(); i++) {
+            for (int i = 0; i < shownShots.size(); i++) {
                 final int idx = i;
                 ImageView iv = new ShotImage(c);          // ширина по пропорциям картинки: горизонтальные скриншоты не обрезаются
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 iv.setBackground(UI.shape(T.surface2, 14));
                 UI.roundClip(iv, 14);
-                Img.shot(iv, info.shots.get(i));
+                ((ShotImage) iv).setLandscapeHint(info.landscape.contains(shownShots.get(i)));
+                Img.shot(iv, shownShots.get(i));
                 iv.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { host.push(new ShotScreen(info.shots, idx)); }
+                    @Override public void onClick(View v) { host.push(new ShotScreen(shownShots, idx)); }
                 });
                 boolean big = c.getResources().getConfiguration().smallestScreenWidthDp >= 600;   // на планшете скриншоты крупнее
                 row.addView(iv, UI.lp(big ? 190 : 140, Prefs.isTv() ? 230 : big ? 338 : 250, 0, 0, 8, 0));
@@ -213,12 +215,12 @@ public class DetailScreen extends Screen implements Installs.Listener {
         content.addView(Comp.sectionTitle(c, "Об приложении", null, null));
         LinearLayout aboutCard = Cards.card(c);
         aboutCard.setPadding(UI.dp(16), UI.dp(16), UI.dp(16), UI.dp(14));
-        if (!info.shortDesc.isEmpty()) {
-            TextView lead = UI.tv(c, info.shortDesc, 16.5f, T.text, 1);
+        if (!info.shortFor().isEmpty()) {
+            TextView lead = UI.tv(c, info.shortFor(), 16.5f, T.text, 1);
             lead.setLineSpacing(0, 1.15f);
-            aboutCard.addView(lead, UI.lp(UI.MATCH, UI.WRAP, 0, 0, 0, info.fullDesc.isEmpty() ? 0 : 10));
+            aboutCard.addView(lead, UI.lp(UI.MATCH, UI.WRAP, 0, 0, 0, info.fullFor().isEmpty() ? 0 : 10));
         }
-        if (!info.fullDesc.isEmpty()) aboutCard.addView(Comp.expandable(c, info.fullDesc.trim(), 6, 14.5f, T.text2));
+        if (!info.fullFor().isEmpty()) aboutCard.addView(Comp.expandable(c, info.fullFor().trim(), 6, 14.5f, T.text2));
         if (!info.cats.isEmpty()) {
             HorizontalScrollView chipsScroll = new HorizontalScrollView(c);
             chipsScroll.setHorizontalScrollBarEnabled(false);
@@ -234,7 +236,7 @@ public class DetailScreen extends Screen implements Installs.Listener {
         content.addView(aboutCard);
 
         // --- что нового ---
-        if (!info.whatsNew.trim().isEmpty()) {
+        if (!info.whatsNewFor().trim().isEmpty()) {
             content.addView(Comp.sectionTitle(c, "Что нового", null, null));
             LinearLayout wn = Cards.card(c);
             wn.setPadding(UI.dp(16), UI.dp(14), UI.dp(16), UI.dp(14));
@@ -245,7 +247,7 @@ public class DetailScreen extends Screen implements Installs.Listener {
             hd.addView(ver);
             if (!info.updated.isEmpty()) hd.addView(UI.tv(c, Util.date(info.updated), 13, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 10, 0, 0, 0));
             wn.addView(hd, UI.lp(UI.MATCH, UI.WRAP, 0, 0, 0, 10));
-            wn.addView(Comp.expandable(c, info.whatsNew.trim(), 5, 14.5f, T.text));
+            wn.addView(Comp.expandable(c, info.whatsNewFor().trim(), 5, 14.5f, T.text));
             content.addView(wn);
         }
 
@@ -310,6 +312,22 @@ public class DetailScreen extends Screen implements Installs.Listener {
                 catch (Throwable t) { host.toast("Нет приложения для открытия ссылки"); }
             }
         });
+        Cards.row(c, links, Icons.INFO, "Совместимость с ТВ",
+                info.tvs.isTv() ? "Подходит для ТВ" : info.tvs.phoneOnly() ? "Только смартфон" : "RuStore не указывает",
+                Cards.chevron(c), new Runnable() {
+                    @Override public void run() {
+                        new android.app.AlertDialog.Builder(ctx).setTitle("Совместимость с ТВ")
+                                .setMessage(info.tvs.describe() + "\n\nЭти сведения приходят от RuStore. Если приложение для ТВ не отмечено, "
+                                        + "а должно быть, скопируйте данные и отправьте их разработчику Витрины.")
+                                .setPositiveButton("Закрыть", null)
+                                .setNeutralButton("Копировать данные", new android.content.DialogInterface.OnClickListener() {
+                                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                                        Util.copy(ctx, "Данные RuStore", info.raw);
+                                        host.toast("Скопировано");
+                                    }
+                                }).show();
+                    }
+                });
         content.addView(links);
 
         // --- ещё в категории ---

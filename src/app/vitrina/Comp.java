@@ -80,22 +80,30 @@ public class Comp {
         return r;
     }
 
-    /** Кнопка «Каталог: Смартфон / ТВ» — быстро переключает подборки, не заходя в настройки. */
-    static TextView catalogChip(final Context c, final Host host, boolean compact) {
-        String label = compact ? (Prefs.catalogTv() ? "ТВ" : "Тел.") : "Каталог: " + (Prefs.catalogTv() ? "ТВ" : "Смартфон");
-        TextView chip = UI.chip(c, label, true, new View.OnClickListener() {
+    private static String chipLabel(boolean compact) {
+        boolean tv = Prefs.catalogTv();
+        return compact ? (tv ? "ТВ" : "Тел.") : "Каталог: " + (tv ? "ТВ" : "Смартфон");
+    }
+
+    /** Кнопка «Каталог: Смартфон / ТВ»: быстро переключает каталог, не заходя в настройки и не закрывая поиск. */
+    static TextView catalogChip(final Context c, final Host host, final boolean compact) {
+        final TextView[] ref = new TextView[1];
+        ref[0] = UI.chip(c, chipLabel(compact), true, new View.OnClickListener() {
             @Override public void onClick(View v) {
-                final String[] items = {"Приложения для смартфона", "Приложения для ТВ"};
-                new android.app.AlertDialog.Builder(c).setTitle("Каталог на главной")
-                        .setSingleChoiceItems(items, Prefs.catalogTv() ? 1 : 0, new android.content.DialogInterface.OnClickListener() {
+                final String[] items = {"Приложения для смартфона", "Для ТВ: только подходящие", "Для ТВ: все приложения"};
+                new android.app.AlertDialog.Builder(c).setTitle("Каталог")
+                        .setSingleChoiceItems(items, Prefs.catalogMode(), new android.content.DialogInterface.OnClickListener() {
                             @Override public void onClick(android.content.DialogInterface d, int which) {
                                 d.dismiss();
-                                if ((which == 1) != Prefs.catalogTv()) { Prefs.setCatalog(which); host.restartTheme(); }
+                                if (which == Prefs.catalogMode()) return;
+                                Prefs.setCatalog(which);
+                                ref[0].setText(chipLabel(compact));
+                                host.catalogChanged();
                             }
                         }).show();
             }
         });
-        return chip;
+        return ref[0];
     }
 
     static View topBar(Context c, String title, final Runnable onBack, View... right) {

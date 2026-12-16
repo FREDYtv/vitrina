@@ -24,9 +24,14 @@ public class Models {
         String pkg = "", name = "", desc = "", icon = "", downloads = "";
         double rating;
         int votes, minSdk;
+        /** Подходит ли для ТВ по данным RuStore: 1 — да, 0 — нет (только смартфон), -1 — в списке не сказано. */
+        int tv = -1;
 
         static Brief from(JSONObject o) {
             Brief b = new Brief();
+            TvSignals ts = TvSignals.from(o);
+            b.tv = ts.isTv() ? 1 : ts.phoneOnly() ? 0 : -1;
+            if (ts.sawKeys) TvCatalog.sawSignals();
             b.appId = o.optLong("appId");
             b.pkg = str(o, "packageName");
             b.name = str(o, "appName");
@@ -46,6 +51,7 @@ public class Models {
             b.appId = i.appId; b.pkg = i.pkg; b.name = i.name; b.desc = i.shortDesc; b.icon = i.icon;
             b.downloads = i.downloadsText; b.rating = i.rating; b.votes = i.votes; b.minSdk = i.minSdk;
             b.versionCode = i.versionCode;
+            if (i.tvs != null) b.tv = i.tvs.isTv() ? 1 : i.tvs.phoneOnly() ? 0 : -1;
             return b;
         }
     }
@@ -58,9 +64,32 @@ public class Models {
         double rating;
         List<String> cats = new ArrayList<>();
         List<String> shots = new ArrayList<>();
+        /** Скриншоты, сделанные для ТВ, и те, что горизонтальные (по данным RuStore). */
+        List<String> shotsTv = new ArrayList<>();
+        java.util.Set<String> landscape = new java.util.HashSet<>();
+        /** Тексты и значок для ТВ, если RuStore их отдаёт. */
+        String iconTv = "", shortDescTv = "", fullDescTv = "", whatsNewTv = "";
+        TvSignals tvs = new TvSignals();
+        /** Ответ RuStore как есть (для окна «Совместимость с ТВ»). */
+        String raw = "";
+
+        boolean tv() { return Prefs.catalogTv(); }
+        String iconFor() { return tv() && !iconTv.isEmpty() ? iconTv : icon; }
+        String shortFor() { return tv() && !shortDescTv.isEmpty() ? shortDescTv : shortDesc; }
+        String fullFor() { return tv() && !fullDescTv.isEmpty() ? fullDescTv : fullDesc; }
+        String whatsNewFor() { return tv() && !whatsNewTv.isEmpty() ? whatsNewTv : whatsNew; }
+        List<String> shotsFor() { return tv() && !shotsTv.isEmpty() ? shotsTv : shots; }
 
         static Info from(JSONObject o) {
             Info i = new Info();
+            i.tvs = TvSignals.from(o);
+            if (i.tvs.sawKeys) TvCatalog.sawSignals();
+            i.iconTv = str(o, "iconUrlTv");
+            i.shortDescTv = str(o, "shortDescriptionTv");
+            i.fullDescTv = str(o, "fullDescriptionTv");
+            i.whatsNewTv = str(o, "whatsNewTv");
+            String rawJson = o.toString();
+            i.raw = rawJson.length() > 60000 ? rawJson.substring(0, 60000) : rawJson;
             i.appId = o.optLong("appId");
             i.pkg = str(o, "packageName");
             i.name = str(o, "appName");
@@ -88,18 +117,26 @@ public class Models {
             JSONArray fs = o.optJSONArray("fileUrls");
             if (fs != null) {
                 final List<long[]> order = new ArrayList<>();
-                List<String> urls = new ArrayList<>();
+                List<String> urls = new ArrayList<>(), devs = new ArrayList<>(), ors = new ArrayList<>();
                 for (int k = 0; k < fs.length(); k++) {
                     JSONObject f = fs.optJSONObject(k);
                     if (f != null && "SCREENSHOT".equals(str(f, "type")) && !str(f, "fileUrl").isEmpty()) {
                         order.add(new long[]{f.optInt("ordinal"), urls.size()});
                         urls.add(str(f, "fileUrl"));
+                        devs.add(str(f, "deviceType"));
+                        ors.add(str(f, "orientation"));
                     }
                 }
                 Collections.sort(order, new Comparator<long[]>() {
                     @Override public int compare(long[] a, long[] b) { return Long.compare(a[0], b[0]); }
                 });
-                for (long[] x : order) i.shots.add(urls.get((int) x[1]));
+                for (long[] x : order) {
+                    int idx = (int) x[1];
+                    String u = urls.get(idx);
+                    i.shots.add(u);
+                    if ("TV".equalsIgnoreCase(devs.get(idx))) i.shotsTv.add(u);
+                    if ("LANDSCAPE".equalsIgnoreCase(ors.get(idx))) i.landscape.add(u);
+                }
             }
             return i;
         }

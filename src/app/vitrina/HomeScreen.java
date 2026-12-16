@@ -96,14 +96,15 @@ public class HomeScreen extends Screen {
             for (int si = 0; si < SHELVES.length; si++) if ((mask & (1 << si)) != 0) shown.add(SHELVES[si]);
         }
         for (final String[] sh : shown) {
-            col.addView(Comp.sectionTitle(c, sh[0], "Все", new Runnable() {
+            final View shelfTitle = Comp.sectionTitle(c, sh[0], "Все", new Runnable() {
                 @Override public void run() { host.openSearch(sh[1]); }
-            }));
+            });
+            col.addView(shelfTitle);
             final FrameLayout slot = new FrameLayout(c);
             final StateView st = new StateView(c);
             slot.addView(st, new FrameLayout.LayoutParams(-1, UI.dp(130)));
             col.addView(slot);
-            load(c, sh[1], slot, st);
+            load(c, sh[1], slot, st, shelfTitle);
         }
         }
         if (!pillBottom) return sv;
@@ -114,18 +115,21 @@ public class HomeScreen extends Screen {
         return root;
     }
 
-    private void load(final Context c, final String query, final FrameLayout slot, final StateView st) {
+    private void load(final Context c, final String query, final FrameLayout slot, final StateView st, final View title) {
         st.loading();
         App.io.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    final Models.Page<Models.Brief> p = Api.search(query, 0, 12);
+                    final boolean tvCat = Prefs.catalogTv();
+                    final Models.Page<Models.Brief> p = Api.search(query, 0, tvCat ? 16 : 12);
+                    if (tvCat) TvCatalog.resolve(p.items);            // каталог ТВ: узнаём у RuStore, что подходит телевизору
+                    final java.util.List<Models.Brief> shown = tvCat ? TvCatalog.filter(p.items) : p.items;
                     App.main.post(new Runnable() {
                         @Override public void run() {
                             if (!alive) return;
                             slot.removeAllViews();
-                            if (p.items.isEmpty()) { slot.setVisibility(View.GONE); return; }
-                            slot.addView(Comp.shelfRow(c, p.items, host));
+                            if (shown.isEmpty()) { slot.setVisibility(View.GONE); title.setVisibility(View.GONE); return; }
+                            slot.addView(Comp.shelfRow(c, shown, host));
                         }
                     });
                 } catch (final Throwable t) {
@@ -133,7 +137,7 @@ public class HomeScreen extends Screen {
                         @Override public void run() {
                             if (!alive) return;
                             st.error(Http.friendly(t), new Runnable() {
-                                @Override public void run() { load(c, query, slot, st); }
+                                @Override public void run() { load(c, query, slot, st, title); }
                             });
                         }
                     });

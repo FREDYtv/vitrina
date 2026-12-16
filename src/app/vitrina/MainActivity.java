@@ -279,6 +279,17 @@ public class MainActivity extends Activity implements Host {
 
     @Override public void restartTheme() { recreate(); }
 
+    @Override public void catalogChanged() {
+        Screen old = tabs[0];
+        if (old != null) { old.onHide(); old.onDestroy(); tabs[0] = null; tabViews[0] = null; }
+        if (cur == 0) {
+            content.removeAllViews();
+            cur = -1;                         // selectTab пропускает «ту же» вкладку: сбрасываем, чтобы собрать главную заново
+            selectTab(0);
+        }
+        for (int i = 0; i < stack.size(); i++) stack.get(i).onCatalogChanged();
+    }
+
     @Override public void setBadge(int n) { paintNav(); }
 
     private void showModeChooser() {

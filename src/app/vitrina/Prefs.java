@@ -138,7 +138,11 @@ public class Prefs {
     static void setDeviceMode(int m) { sp.edit().putInt("device_mode", m).apply(); }
 
     /** Какой каталог показывать на главной: смартфон или ТВ. По умолчанию — по режиму интерфейса. */
-    static boolean catalogTv() { int v = sp.getInt("catalog", -1); return v == -1 ? isTv() : v == 1; }
+    static boolean catalogTv() { int v = sp.getInt("catalog", -1); return v == -1 ? isTv() : v >= 1; }
+    /** В каталоге ТВ показывать только приложения, которые RuStore помечает как подходящие для ТВ. */
+    static boolean tvOnly() { int v = sp.getInt("catalog", -1); return v == -1 ? isTv() : v == 1; }
+    /** 0 — смартфон, 1 — ТВ (только подходящие), 2 — ТВ (все, подходящие первыми не гарантируется). */
+    static int catalogMode() { return !catalogTv() ? 0 : tvOnly() ? 1 : 2; }
     static void setCatalog(int v) { sp.edit().putInt("catalog", v).apply(); }
 
     /** Строка поиска у нижнего края экрана (под большим пальцем); на ТВ не используется. */
