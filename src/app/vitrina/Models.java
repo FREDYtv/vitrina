@@ -31,7 +31,6 @@ public class Models {
             Brief b = new Brief();
             TvSignals ts = TvSignals.from(o);
             b.tv = ts.isTv() ? 1 : ts.phoneOnly() ? 0 : -1;
-            if (ts.sawKeys) TvCatalog.sawSignals();
             b.appId = o.optLong("appId");
             b.pkg = str(o, "packageName");
             b.name = str(o, "appName");
@@ -83,7 +82,6 @@ public class Models {
         static Info from(JSONObject o) {
             Info i = new Info();
             i.tvs = TvSignals.from(o);
-            if (i.tvs.sawKeys) TvCatalog.sawSignals();
             i.iconTv = str(o, "iconUrlTv");
             i.shortDescTv = str(o, "shortDescriptionTv");
             i.fullDescTv = str(o, "fullDescriptionTv");

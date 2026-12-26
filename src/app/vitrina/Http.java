@@ -34,7 +34,13 @@ public class Http {
         HttpError(int code, String msg) { super(msg); this.code = code; }
     }
 
-    static String deviceType() { return Prefs.tv() ? "tv" : "mobile"; }
+    /** Для проверки и загрузки обновлений: тип самого устройства, а не каталога, открытого для просмотра. */
+    static final ThreadLocal<Boolean> forcedTv = new ThreadLocal<>();
+
+    static String deviceType() {
+        Boolean f = forcedTv.get();
+        return (f != null ? f : Prefs.tv()) ? "tv" : "mobile";
+    }
 
     // ---- идентификатор устройства ----
 

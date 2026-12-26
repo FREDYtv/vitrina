@@ -182,6 +182,8 @@ public class DownloadService extends Service {
     }
 
     private void doWork(String pkg, long appId, String label, boolean saveOnly, String ver, boolean resume) throws Exception {
+        // обновление уже установленного приложения берём для типа этого устройства
+        if (Util.installedVersion(this, pkg) >= 0) Http.forcedTv.set(Prefs.isTv()); else Http.forcedTv.remove();
         Installs.clearCancel(pkg);
         Installs.set(pkg, new Installs.St(Installs.PREPARING));
         List<Models.Link> links = Api.downloadLinks(appId, Util.installedVersion(this, pkg) < 0);

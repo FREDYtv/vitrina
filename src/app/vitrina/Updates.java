@@ -23,6 +23,7 @@ public class Updates {
         Models.Info info;
         long installed;
         String installedName = "";
+        String storeName = "";
     }
 
     private static class Inst {
@@ -78,10 +79,12 @@ public class Updates {
         App.io.execute(new Runnable() {
             @Override public void run() {
                 try {
+                Http.forcedTv.set(Prefs.isTv());          // обновления — для типа этого устройства
                 List<Inst> apps = installed(c);
                 total = apps.size();
                 ping();
                 final List<Item> newUpdates = new ArrayList<>(), newCurrent = new ArrayList<>(), newSkipped = new ArrayList<>();
+                final List<Item> newNotFound = new ArrayList<>();
                 Throwable lastError = null;
                 int okChunks = 0;
                 for (int from = 0; from < apps.size(); from += 100) {
@@ -106,7 +109,12 @@ public class Updates {
                     for (Inst a : chunk) {
                         Models.Short up = updated.get(a.pkg), det = details.get(a.pkg);
                         Models.Short src = up != null ? up : det;
-                        if (src == null) continue;
+                        if (src == null) {
+                            if (ok) newNotFound.add(missing(a));       // каталог ответил, но такого пакета там нет
+                            continue;
+                        }
+                        // новая версия — если код выше по любому из двух ответов: «есть обновление» (newApps) или карточка каталога
+                        long latest = Math.max(up != null ? up.versionCode : 0, det != null ? det.versionCode : 0);
                         Item it = new Item();
                         it.installed = a.code;
                         it.installedName = a.verName;
@@ -115,10 +123,10 @@ public class Updates {
                         i.appId = src.appId != 0 ? src.appId : (det != null ? det.appId : 0);
                         i.name = det != null && !det.name.isEmpty() ? det.name : (src.name.isEmpty() ? a.name : src.name);
                         i.icon = det != null ? det.icon : "";
-                        i.versionCode = src.versionCode;
+                        i.versionCode = latest != 0 ? latest : src.versionCode;
                         it.info = i;
-                        if (up != null && (up.versionCode == 0 || up.versionCode > a.code)) {
-                            if (Prefs.isIgnored(a.pkg, src.versionCode)) newSkipped.add(it); else newUpdates.add(it);
+                        if ((up != null && up.versionCode == 0) || latest > a.code) {
+                            if (Prefs.isIgnored(a.pkg, i.versionCode)) newSkipped.add(it); else newUpdates.add(it);
                         }
                         else if (det != null) newCurrent.add(it);
                     }
@@ -136,6 +144,9 @@ public class Updates {
                     @Override public void run() {
                         updates.clear(); updates.addAll(newUpdates);
                         current.clear(); current.addAll(newCurrent);
+                        notFound.clear(); notFound.addAll(newNotFound);
+                        maybe.clear();
+                        if (err == null) checkVersionNames(new ArrayList<>(newCurrent));
                         skipped.clear(); skipped.addAll(newSkipped);
                         error = err;
                         lastScan = System.currentTimeMillis();
@@ -148,6 +159,7 @@ public class Updates {
                     }
                 });
                 } catch (Throwable fatal) { failScan(fatal); }
+                finally { Http.forcedTv.remove(); }
             }
         });
     }
@@ -166,6 +178,68 @@ public class Updates {
             }
         });
     }
+
+    /** Установленные приложения, которых в каталоге RuStore нет. */
+    static final List<Item> notFound = new ArrayList<>();
+    /** Код версии в RuStore не выше установленного, но номер версии новее (другая нумерация сборок). */
+    static final List<Item> maybe = new ArrayList<>();
+
+    private static final java.util.Map<String, String> nameCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static Item missing(Inst a) {
+        Item it = new Item();
+        it.installed = a.code;
+        it.installedName = a.verName;
+        Models.Info i = new Models.Info();
+        i.pkg = a.pkg;
+        i.name = a.name;
+        it.info = i;
+        return it;
+    }
+
+    /**
+     * Второй проход (после показа результатов): сравнивает номера версий у приложений без обновления по коду.
+     * Такие приложения (например, собранные под другой нумерацией) попадают в раздел «Возможно, есть новая версия».
+     */
+    private static void checkVersionNames(final List<Item> items) {
+        final int scanMark = ++nameCheckSeq;
+        App.io.execute(new Runnable() {
+            @Override public void run() {
+                final List<Item> found = new ArrayList<>();
+                int asked = 0;
+                for (Item it : items) {
+                    if (scanMark != nameCheckSeq) return;          // пошла новая проверка — эта уже не нужна
+                    String key = it.info.pkg + ":" + it.info.versionCode;
+                    String store = nameCache.get(key);
+                    if (store == null) {
+                        if (asked >= 60) continue;                 // не больше 60 карточек за проверку
+                        asked++;
+                        Http.forcedTv.set(Prefs.isTv());
+                        try { store = Api.info(it.info.pkg).versionName; nameCache.put(key, store); }
+                        catch (Throwable t) { continue; }
+                        finally { Http.forcedTv.remove(); }
+                    }
+                    if (UpdateMath.isNewer(store, it.installedName)) {
+                        Item m = new Item();
+                        m.installed = it.installed;
+                        m.installedName = it.installedName;
+                        m.info = it.info;
+                        m.storeName = store;
+                        found.add(m);
+                    }
+                }
+                App.main.post(new Runnable() {
+                    @Override public void run() {
+                        if (scanMark != nameCheckSeq) return;
+                        maybe.clear();
+                        maybe.addAll(found);
+                        if (listener != null) listener.run();
+                    }
+                });
+            }
+        });
+    }
+    private static volatile int nameCheckSeq;
 
     private static List<Inst> installed(Context c) {
         PackageManager pm = c.getPackageManager();

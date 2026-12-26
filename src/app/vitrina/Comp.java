@@ -90,13 +90,13 @@ public class Comp {
         final TextView[] ref = new TextView[1];
         ref[0] = UI.chip(c, chipLabel(compact), true, new View.OnClickListener() {
             @Override public void onClick(View v) {
-                final String[] items = {"Приложения для смартфона", "Для ТВ: только подходящие", "Для ТВ: все приложения"};
+                final String[] items = {"Приложения для телефона", "Приложения для ТВ"};
                 new android.app.AlertDialog.Builder(c).setTitle("Каталог")
-                        .setSingleChoiceItems(items, Prefs.catalogMode(), new android.content.DialogInterface.OnClickListener() {
+                        .setSingleChoiceItems(items, Prefs.tv() ? 1 : 0, new android.content.DialogInterface.OnClickListener() {
                             @Override public void onClick(android.content.DialogInterface d, int which) {
                                 d.dismiss();
-                                if (which == Prefs.catalogMode()) return;
-                                Prefs.setCatalog(which);
+                                if ((which == 1) == Prefs.tv()) return;
+                                Prefs.setTv(which == 1);
                                 ref[0].setText(chipLabel(compact));
                                 host.catalogChanged();
                             }
@@ -186,7 +186,7 @@ public class Comp {
     }
 
     static View shelfRow(Context c, java.util.List<Models.Brief> list, final Host h) {
-        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(c);
+        android.widget.HorizontalScrollView hs = new FitRow(c);
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout r = UI.row(c);
         r.setGravity(Gravity.TOP);
@@ -195,6 +195,7 @@ public class Comp {
         for (int i = 0; i < list.size(); i += two ? 2 : 1) {
             if (!two) { r.addView(card(c, list.get(i), h)); continue; }
             LinearLayout col = UI.col(c);
+            col.setTag("col");
             col.addView(card(c, list.get(i), h));
             if (i + 1 < list.size()) {
                 View second = card(c, list.get(i + 1), h);

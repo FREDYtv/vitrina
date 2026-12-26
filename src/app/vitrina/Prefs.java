@@ -23,7 +23,12 @@ public class Prefs {
     static boolean saveHistory() { return sp.getBoolean("hist_on", true); }
     static void setSaveHistory(boolean v) { sp.edit().putBoolean("hist_on", v).apply(); }
 
-    static boolean tv() { return sp.getBoolean("tv", false); }
+    /** Каталог ТВ: уходит в RuStore заголовком deviceType. Пока пользователь не выбирал — по режиму интерфейса. */
+    static boolean tv() {
+        if (sp.contains("tv")) return sp.getBoolean("tv", false);
+        int old = sp.getInt("catalog", -1);                 // переключатель из 1.2.7
+        return old == -1 ? isTv() : old >= 1;
+    }
     static void setTv(boolean v) { sp.edit().putBoolean("tv", v).apply(); }
 
     /** 0 — сессия PackageInstaller, 1 — системный установщик через Intent. */
@@ -137,13 +142,13 @@ public class Prefs {
     static boolean isTv() { return deviceMode() == 1; }
     static void setDeviceMode(int m) { sp.edit().putInt("device_mode", m).apply(); }
 
-    /** Какой каталог показывать на главной: смартфон или ТВ. По умолчанию — по режиму интерфейса. */
-    static boolean catalogTv() { int v = sp.getInt("catalog", -1); return v == -1 ? isTv() : v >= 1; }
-    /** В каталоге ТВ показывать только приложения, которые RuStore помечает как подходящие для ТВ. */
-    static boolean tvOnly() { int v = sp.getInt("catalog", -1); return v == -1 ? isTv() : v == 1; }
-    /** 0 — смартфон, 1 — ТВ (только подходящие), 2 — ТВ (все, подходящие первыми не гарантируется). */
-    static int catalogMode() { return !catalogTv() ? 0 : tvOnly() ? 1 : 2; }
-    static void setCatalog(int v) { sp.edit().putInt("catalog", v).apply(); }
+    static boolean catalogTv() { return tv(); }
+
+    /** «Подборка дня»: темы и состав полок меняются каждый день и по кнопке обновления. */
+    static boolean homeDaily() { return sp.getBoolean("home_daily", true); }
+    static void setHomeDaily(boolean b) { sp.edit().putBoolean("home_daily", b).apply(); }
+    static long homeSeed() { return System.currentTimeMillis() / 86_400_000L * 1000 + sp.getInt("home_bump", 0); }
+    static void bumpHome() { sp.edit().putInt("home_bump", sp.getInt("home_bump", 0) + 1).apply(); }
 
     /** Строка поиска у нижнего края экрана (под большим пальцем); на ТВ не используется. */
     static boolean searchBottom() { return !isTv() && sp.getBoolean("search_bottom", false); }

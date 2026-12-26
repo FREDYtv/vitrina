@@ -86,22 +86,12 @@ public class SettingsScreen extends Screen {
                                 }).show();
                     }
                 });
-        final String[] catModes = {"Для смартфона", "Для ТВ: только подходящие", "Для ТВ: все"};
-        Cards.row(c, look, Icons.LIST, "Каталог на главной", "«Для ТВ» показывает приложения, которые RuStore помечает как подходящие для телевизора. Быстро переключить можно кнопкой вверху главной и в поиске",
-                Cards.value(c, catModes[Prefs.catalogMode()]), new Runnable() {
-                    @Override public void run() {
-                        new AlertDialog.Builder(ctx).setTitle("Каталог на главной")
-                                .setSingleChoiceItems(catModes, Prefs.catalogMode(), new DialogInterface.OnClickListener() {
-                                    @Override public void onClick(DialogInterface d, int which) {
-                                        d.dismiss();
-                                        if (which == Prefs.catalogMode()) return;
-                                        Prefs.setCatalog(which);
-                                        host.catalogChanged();
-                                        render();
-                                    }
-                                }).show();
+        Cards.row(c, look, Icons.UPDATE, "Подборка дня", "Темы и приложения на главной меняются каждый день и по кнопке обновления",
+                Cards.toggle(c, Prefs.homeDaily(), new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                        if (on != Prefs.homeDaily()) { Prefs.setHomeDaily(on); host.catalogChanged(); }
                     }
-                });
+                }), null);
         Cards.row(c, look, Icons.HOME, "Полная главная страница", "Выключите, чтобы оставить только поиск: без категорий и полок",
                 Cards.toggle(c, Prefs.homeFull(), new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) {
@@ -280,14 +270,14 @@ public class SettingsScreen extends Screen {
         // ---------- Каталог и обновления ----------
         box.addView(Cards.group(c, "Каталог и обновления"));
         LinearLayout cat = Cards.card(c);
-        Cards.row(c, cat, Icons.TV, "Каталог", null, Cards.value(c, Prefs.tv() ? "Для ТВ" : "Для телефона"), new Runnable() {
+        Cards.row(c, cat, Icons.TV, "Каталог", "Какие приложения отдаёт RuStore: для телефона или для телевизора", Cards.value(c, Prefs.tv() ? "Для ТВ" : "Для телефона"), new Runnable() {
             @Override public void run() {
                 new AlertDialog.Builder(ctx).setTitle("Каталог")
                         .setSingleChoiceItems(new String[]{"Приложения для телефона", "Приложения для ТВ"}, Prefs.tv() ? 1 : 0,
                                 new DialogInterface.OnClickListener() {
                                     @Override public void onClick(DialogInterface d, int which) {
                                         d.dismiss();
-                                        if ((which == 1) != Prefs.tv()) { Prefs.setTv(which == 1); host.restartTheme(); }
+                                        if ((which == 1) != Prefs.tv()) { Prefs.setTv(which == 1); host.catalogChanged(); render(); }
                                     }
                                 }).show();
             }

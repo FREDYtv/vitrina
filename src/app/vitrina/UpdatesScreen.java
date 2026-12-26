@@ -65,6 +65,8 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         return h < 24 ? h + " ч назад" : (h / 24) + " дн. назад";
     }
 
+    private boolean showNotFound;
+
     private void render() {
         listBox.removeAllViews();
         btns.clear();
@@ -116,6 +118,40 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
                         }
                     });
             listBox.addView(sk);
+        }
+        if (!Updates.maybe.isEmpty()) {
+            listBox.addView(Comp.sectionTitle(c, "Возможно, есть новая версия (" + Updates.maybe.size() + ")", null, null));
+            listBox.addView(UI.tv(c, "Номер версии в RuStore новее, но код сборки не выше вашего, поэтому Android не даст установить поверх.", 12.5f, T.text2, 0),
+                    UI.lp(UI.MATCH, UI.WRAP, 20, 0, 20, 8));
+            LinearLayout mb = Cards.card(c);
+            mb.setLayoutParams(UI.lp(UI.MATCH, UI.WRAP, 16, 0, 16, 4));
+            for (final Updates.Item it : Updates.maybe) {
+                ImageView ic = UI.appIcon(c, 40, 10);
+                Img.icon(ic, it.info.icon);
+                Cards.row(c, mb, ic, it.info.name, "В RuStore " + it.storeName + ", у вас " + it.installedName, Cards.chevron(c), new Runnable() {
+                    @Override public void run() {
+                        final Models.Brief b = Models.Brief.from(it.info);
+                        host.openApp(b, b.pkg);
+                    }
+                });
+            }
+            listBox.addView(mb);
+        }
+        if (!Updates.notFound.isEmpty()) {
+            LinearLayout nf = Cards.card(c);
+            nf.setLayoutParams(UI.lp(UI.MATCH, UI.WRAP, 16, 10, 16, 4));
+            Cards.row(c, nf, Icons.SEARCH, "Нет в RuStore (" + Updates.notFound.size() + ")",
+                    showNotFound ? "Нажмите, чтобы свернуть" : "Их обновления Витрина проверить не может", Cards.chevron(c), new Runnable() {
+                        @Override public void run() { showNotFound = !showNotFound; render(); }
+                    });
+            if (showNotFound) for (final Updates.Item it : Updates.notFound) {
+                ImageView ic = UI.appIcon(c, 40, 10);
+                try { ic.setImageDrawable(c.getPackageManager().getApplicationIcon(it.info.pkg)); } catch (Throwable ignored) { }
+                Cards.row(c, nf, ic, it.info.name, "У вас " + it.installedName + " · нажмите, чтобы поискать по названию", null, new Runnable() {
+                    @Override public void run() { host.openSearch(it.info.name); }
+                });
+            }
+            listBox.addView(nf);
         }
         if (!Updates.current.isEmpty()) {
             listBox.addView(Comp.sectionTitle(c, "Актуальные версии (" + Updates.current.size() + ")", null, null));
