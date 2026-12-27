@@ -56,13 +56,14 @@ public class HomeScreen extends Screen {
 
         LinearLayout head = UI.row(c);
         TextView title = UI.tv(c, "Витрина", 30, T.text, 2);
+        title.setSingleLine(true);
         head.addView(title, UI.weight(UI.WRAP, 1));
         head.addView(UI.iconBtn(c, Icons.UPDATE, T.text, new View.OnClickListener() {       // другие подборки
             @Override public void onClick(View v) { Prefs.bumpHome(); host.catalogChanged(); }
         }));
-        head.addView(Comp.catalogChip(c, host, false), UI.lp(UI.WRAP, 34, 8, 0, 0, 0));
         col.addView(head, UI.lp(UI.MATCH, UI.WRAP, 20, 12, 20, 0));
-        col.addView(UI.tv(c, Prefs.catalogTv() ? "Подборки для ТВ · без рекламы и трекеров" : "Каталог RuStore · без рекламы и трекеров", 13.5f, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 20, 2, 20, 14));
+        col.addView(UI.tv(c, Prefs.catalogTv() ? "Подборки для ТВ · без рекламы и трекеров" : "Каталог RuStore · без рекламы и трекеров", 13.5f, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 20, 2, 20, 8));
+        col.addView(Comp.catalogChip(c, host, false), UI.lp(UI.WRAP, 38, 20, 0, 20, 12));
 
         LinearLayout pill = UI.row(c);
         pill.setPadding(UI.dp(16), 0, UI.dp(16), 0);
