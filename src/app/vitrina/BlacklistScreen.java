@@ -150,11 +150,8 @@ public class BlacklistScreen extends Screen {
                         @Override public void onCheckedChanged(CompoundButton b, boolean checked) {
                             if (checked == Prefs.isBlacklisted(r.pkg)) return;
                             Prefs.setBlacklisted(r.pkg, checked);
-                            Updates.removeUpdated(r.pkg);
-                            for (int i = Updates.current.size() - 1; i >= 0; i--) if (Updates.current.get(i).info.pkg.equals(r.pkg)) Updates.current.remove(i);
-                            for (int i = Updates.skipped.size() - 1; i >= 0; i--) if (Updates.skipped.get(i).info.pkg.equals(r.pkg)) Updates.skipped.remove(i);
+                            Updates.removeFromLists(r.pkg);
                             host.setBadge(Updates.updates.size());
-                            Updates.persist();
                             if (!checked) host.toast("Приложение вернётся в проверку после следующего обновления списка");
                             render();
                         }

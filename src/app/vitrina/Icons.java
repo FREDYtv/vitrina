@@ -157,7 +157,7 @@ public class Icons {
                 case WIFI: {
                     for (float r : new float[]{4.5f, 8.5f, 12.5f}) {
                         Path p = new Path();
-                        p.addArc(12 - r, 19 - r, 12 + r, 19 + r, -135, 90);
+                        p.addArc(new android.graphics.RectF(12 - r, 19 - r, 12 + r, 19 + r), -135, 90);   // addArc(RectF, …) есть с API 1
                         c.drawPath(p, s);
                     }
                     c.drawCircle(12, 19, 1.3f, fill);
@@ -177,13 +177,13 @@ public class Icons {
                     c.drawCircle(12, 12, 8.5f, s);
                     Path p = new Path();
                     p.moveTo(12, 3.5f);
-                    p.addArc(3.5f, 3.5f, 20.5f, 20.5f, 270, -180);
+                    p.addArc(new android.graphics.RectF(3.5f, 3.5f, 20.5f, 20.5f), 270, -180);
                     p.close();
                     c.drawPath(p, fill);
                     break;
                 }
                 case TV:
-                    c.drawRoundRect(3.5f, 5.5f, 20.5f, 17, 2.5f, 2.5f, s);
+                    c.drawRoundRect(new android.graphics.RectF(3.5f, 5.5f, 20.5f, 17), 2.5f, 2.5f, s);   // вариант с RectF есть с API 1
                     c.drawLine(8.5f, 20.5f, 15.5f, 20.5f, s);
                     break;
                 case MOON: {
@@ -196,7 +196,7 @@ public class Icons {
                 }
                 case REFRESH: {
                     Path p = new Path();
-                    p.addArc(4.5f, 4.5f, 19.5f, 19.5f, -40, 290);
+                    p.addArc(new android.graphics.RectF(4.5f, 4.5f, 19.5f, 19.5f), -40, 290);
                     c.drawPath(p, s);
                     poly(c, 19.5f, 3.5f, 19.5f, 8.5f, 14.5f, 8.5f);
                     break;

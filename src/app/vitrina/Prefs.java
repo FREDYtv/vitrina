@@ -10,9 +10,26 @@ public class Prefs {
     static SharedPreferences sp;
     static void init(Context c) { sp = c.getSharedPreferences("vitrina", Context.MODE_PRIVATE); }
 
+    /** Ключи настроек по типам: один список для резервной копии (Backup), сброса (resetSettings) и экрана настроек. */
+    static final String[] BOOL_KEYS = {"auto", "wifi_only", "tv", "check_start", "hist_on", "amoled", "show_recent", "show_favs", "two_rows",
+            "home_full", "search_bottom", "home_daily", "fast"};
+    static final String[] INT_KEYS = {"theme", "style", "accent", "installer", "upd_src", "bg_hours", "img_mb", "start_tab", "saver",
+            "apk_keep_h", "shelves", "split_save", "pkg_mode", "dl_threads", "dl_parallel", "catalog"};
+
     // 0 = как в системе, 1 = светлая, 2 = тёмная
     static int theme() { return sp.getInt("theme", 0); }
     static void setTheme(int v) { sp.edit().putInt("theme", v).apply(); }
+
+    /** Стиль оформления: 0 — современный, 1 — ретро в духе Android 4 (Holo). Пока не выбран — на Android 4.x ретро, на новых современный. */
+    static int style() {
+        if (sp.contains("style")) return sp.getInt("style", 0) == 1 ? 1 : 0;
+        return android.os.Build.VERSION.SDK_INT < 21 ? 1 : 0;
+    }
+    static void setStyle(int v) { sp.edit().putInt("style", v == 1 ? 1 : 0).apply(); }
+
+    /** Быстрый режим: меньше фоновых запросов, без анимаций, облегчённые полки. На Android 4.x включён по умолчанию. */
+    static boolean fast() { return sp.getBoolean("fast", android.os.Build.VERSION.SDK_INT < 21); }
+    static void setFast(boolean v) { sp.edit().putBoolean("fast", v).apply(); }
 
     static int accent() { return sp.getInt("accent", 0); }
     static void setAccent(int v) { sp.edit().putInt("accent", v).apply(); }
@@ -31,9 +48,13 @@ public class Prefs {
     }
     static void setTv(boolean v) { sp.edit().putBoolean("tv", v).apply(); }
 
-    /** 0 — сессия PackageInstaller, 1 — системный установщик через Intent. */
-    /** Установщик: 0 — сессия, 1 — Intent, 2 — root (без подтверждения). */
-    static int installerMode() { int v = sp.getInt("installer", 0); return v < 0 || v > 2 ? 0 : v; }
+    /** Установщик: 0 — сессия, 1 — Intent, 2 — root (без подтверждения). На Android 4.x сессий нет — там Intent. */
+    static int installerMode() {
+        int v = sp.getInt("installer", 0);
+        if (v < 0 || v > 2) v = 0;
+        if (v == 0 && android.os.Build.VERSION.SDK_INT < 21) v = 1;
+        return v;
+    }
     static void setInstallerMode(int v) { sp.edit().putInt("installer", v).apply(); }
 
     /** Маска источников для проверки обновлений: 1 — магазины, 2 — вручную, 4 — прочие. */
@@ -59,11 +80,25 @@ public class Prefs {
     static String lastSeenVersion() { return sp.getString("seen_ver", ""); }
     static void setLastSeenVersion(String v) { sp.edit().putString("seen_ver", v).apply(); }
 
-    /** Сбрасывает настройки внешнего вида, загрузки и каталога. История поиска и сетевая сессия не затрагиваются. */
+    /** Сбрасывает настройки внешнего вида, загрузки, каталога и главной. История поиска и сетевая сессия не затрагиваются. */
     static void resetSettings() {
-        sp.edit().remove("theme").remove("accent").remove("amoled").remove("auto").remove("wifi_only")
-                .remove("tv").remove("upd_all").remove("upd_src").remove("installer").remove("bg_hours").remove("img_mb").remove("show_recent").remove("show_favs").remove("two_rows").remove("check_start").remove("hist_on")
-                .remove("saver").remove("apk_keep_h").remove("home_full").remove("shelves").remove("split_save").remove("pkg_mode").remove("search_bottom").remove("dl_threads").remove("dl_parallel").remove("catalog").apply();
+        SharedPreferences.Editor e = sp.edit();
+        for (String k : BOOL_KEYS) e.remove(k);
+        for (String k : INT_KEYS) e.remove(k);
+        e.remove("upd_all").remove("home_bump").apply();   // upd_all — старый ключ 1.2.x, home_bump — счётчик «Подборки дня»
+    }
+
+    /** Приложения, обновление которых упало из-за другой подписи установленной версии (STATUS_FAILURE_CONFLICT). */
+    private static java.util.Set<String> conflictsSet() {
+        java.util.Set<String> s = new java.util.HashSet<>();
+        for (String x : sp.getString("conflicts", "").split(",")) if (!x.isEmpty()) s.add(x);
+        return s;
+    }
+    static boolean isConflict(String pkg) { return conflictsSet().contains(pkg); }
+    static void setConflict(String pkg, boolean on) {
+        java.util.Set<String> s = conflictsSet();
+        if (on) s.add(pkg); else s.remove(pkg);
+        sp.edit().putString("conflicts", android.text.TextUtils.join(",", s)).apply();
     }
 
     /** Период фоновой проверки обновлений в часах; 0 — выключено. */
@@ -158,8 +193,12 @@ public class Prefs {
     static boolean homeFull() { return sp.getBoolean("home_full", true); }
     static void setHomeFull(boolean b) { sp.edit().putBoolean("home_full", b).apply(); }
 
+    /** Биты полок главной по умолчанию (порядок — HomeScreen.SHELVES): прежние семь полок плюс нейросети, покупки, образование и госуслуги. */
+    static final int DEFAULT_SHELVES_MASK = (1 << 0) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7)
+            | (1 << 8) | (1 << 9) | (1 << 11) | (1 << 15);
+
     /** Какие полки показывать на главной (битовая маска по номерам в HomeScreen.SHELVES). */
-    static int shelfMask() { return sp.getInt("shelves", HomeScreen.DEFAULT_MASK); }
+    static int shelfMask() { return sp.getInt("shelves", DEFAULT_SHELVES_MASK); }
     static void setShelfMask(int m) { sp.edit().putInt("shelves", m).apply(); }
 
     /** Что сохранено в «Загрузки»: имя файла -> пакет, значок и название (чтобы в списке показать значок приложения). */
@@ -212,7 +251,7 @@ public class Prefs {
     static void setDlThreads(int v) { sp.edit().putInt("dl_threads", v).apply(); }
 
     /** Тип скачиваемого пакета: 0 (по умолчанию) — универсальный APK, 1 — набор частей под архитектуру и экран (splits). */
-    static int pkgMode() { return sp.getInt("pkg_mode", 0) == 1 ? 1 : 0; }
+    static int pkgMode() { return android.os.Build.VERSION.SDK_INT < 21 ? 0 : (sp.getInt("pkg_mode", 0) == 1 ? 1 : 0); }   // splits — только с Android 5.0
     static void setPkgMode(int v) { sp.edit().putInt("pkg_mode", v).apply(); }
 
     /** Как сохранять в «Загрузки» приложение из нескольких APK: 1 (по умолчанию) — отдельными .apk, 0 — одним файлом .apks. */

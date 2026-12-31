@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.os.Build;
 import java.io.File;
 import java.io.FileWriter;
@@ -63,6 +64,17 @@ public class CrashLog {
                     @Override public void onClick(DialogInterface d, int w) {
                         Util.copy(a, "Отчёт об ошибке", txt);
                         android.widget.Toast.makeText(a, "Отчёт скопирован", android.widget.Toast.LENGTH_SHORT).show();
+                        clear(a);
+                    }
+                })
+                .setNeutralButton("Отправить", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        try {
+                            Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(Intent.EXTRA_SUBJECT, "Отчёт об ошибке Витрины")
+                                    .putExtra(Intent.EXTRA_TEXT, txt);
+                            a.startActivity(Intent.createChooser(i, "Отправить отчёт"));
+                        } catch (Throwable ignored) { }
                         clear(a);
                     }
                 })

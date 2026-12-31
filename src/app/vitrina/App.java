@@ -19,8 +19,15 @@ public class App extends Application {
         density = baseDensity * uiScale;
     }
     static final Handler main = new Handler(Looper.getMainLooper());
-    static final ExecutorService io = Executors.newFixedThreadPool(6);
+    static volatile ExecutorService io;    // создаётся в onCreate и пересоздаётся при смене быстрого режима
     static int visibleActivities = 0;
+
+    /** Размер пула фоновых потоков зависит от быстрого режима: 3 потока вместо 6. */
+    static synchronized void applyFastMode() {
+        ExecutorService old = io;
+        io = Executors.newFixedThreadPool(Prefs.fast() ? 3 : 6);
+        if (old != null) old.shutdown();      // старые задачи доработают, новые пойдут в новый пул
+    }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -28,6 +35,7 @@ public class App extends Application {
         baseDensity = getResources().getDisplayMetrics().density;
         density = baseDensity;
         Prefs.init(this);
+        applyFastMode();
         applyMode();
         CrashLog.install(this);
         Img.trimAsync();

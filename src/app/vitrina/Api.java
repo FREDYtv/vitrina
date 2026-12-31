@@ -80,7 +80,8 @@ public class Api {
     static List<Models.Link> downloadLinks(long appId, boolean firstInstall) throws IOException {
         int dpi = App.inst.getResources().getDisplayMetrics().densityDpi;
         StringBuilder abis = new StringBuilder();
-        for (String a : Build.SUPPORTED_ABIS) { if (abis.length() > 0) abis.append(','); abis.append('"').append(a).append('"'); }
+        String[] abisArr = Build.VERSION.SDK_INT >= 21 ? Build.SUPPORTED_ABIS : new String[]{Build.CPU_ABI, Build.CPU_ABI2};
+        for (String a : abisArr) { if (a == null || a.isEmpty()) continue; if (abis.length() > 0) abis.append(','); abis.append('"').append(a).append('"'); }
         IOException err = null;
         // По умолчанию просим универсальный APK: он ставится на любое устройство и сохраняется одним файлом .apk.
         // Набор частей под архитектуру (splits) меньше по размеру, но у части приложений не устанавливается.

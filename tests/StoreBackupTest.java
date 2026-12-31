@@ -2,7 +2,7 @@ package app.vitrina;
 import android.content.SharedPreferences;
 import java.util.*;
 
-public class BT {
+public class StoreBackupTest {
   static int fails = 0;
   static void ok(String n, boolean c) { System.out.println((c ? "ok   " : "FAIL ") + n); if (!c) fails++; }
 

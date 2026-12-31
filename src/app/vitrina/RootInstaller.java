@@ -98,8 +98,15 @@ final class RootInstaller {
             });
             reader.start();
             boolean done;
-            try { done = p.waitFor(timeoutSec, TimeUnit.SECONDS); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); p.destroy(); throw new IOException("Установка прервана"); }
+            long deadline = System.currentTimeMillis() + timeoutSec * 1000L;
+            try {
+                // Process.waitFor(timeout, unit) появился только в Android 8.0 — ждём опросом
+                done = false;
+                while (System.currentTimeMillis() < deadline) {
+                    try { p.exitValue(); done = true; break; }
+                    catch (IllegalThreadStateException e) { Thread.sleep(120); }
+                }
+            } catch (InterruptedException e) { Thread.currentThread().interrupt(); p.destroy(); throw new IOException("Установка прервана"); }
             if (!done) { p.destroy(); throw new IOException("Команда root выполнялась слишком долго"); }
             try { reader.join(2000); } catch (InterruptedException ignored) { }
             String out;

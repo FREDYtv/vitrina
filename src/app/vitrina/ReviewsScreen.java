@@ -56,9 +56,9 @@ public class ReviewsScreen extends Screen {
         state.hide();
         body.addView(state, new FrameLayout.LayoutParams(-1, -1));
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
-        sv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
-            @Override public void onScrollChange(View v, int x, int y, int ox, int oy) {
-                if (more && !loading && y + sv.getHeight() >= list.getHeight() - UI.dp(500)) loadPage();
+        UI.onScroll(sv, new Runnable() {
+            @Override public void run() {
+                if (more && !loading && sv.getScrollY() + sv.getHeight() >= list.getHeight() - UI.dp(500)) loadPage();
             }
         });
         restart();

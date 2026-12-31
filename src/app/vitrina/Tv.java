@@ -39,7 +39,7 @@ final class Tv {
     /** Рамка вокруг элемента, на котором стоит фокус. */
     static Drawable ring() {
         GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(UI.dp(14));
+        g.setCornerRadius(UI.dp(T.r(14)));
         g.setStroke(Math.max(2, UI.dp(3)), T.accent);
         g.setColor(UI.alpha(T.accent, 0.12f));
         StateListDrawable s = new StateListDrawable();
@@ -54,9 +54,11 @@ final class Tv {
         if (v instanceof EditText) return;                     // поле ввода и так получает фокус
         v.setFocusable(true);
         v.setFocusableInTouchMode(false);
-        v.setDefaultFocusHighlightEnabled(false);
-        Drawable old = v.getForeground();
-        v.setForeground(old == null ? ring() : new LayerDrawable(new Drawable[]{old, ring()}));
+        if (android.os.Build.VERSION.SDK_INT >= 26) v.setDefaultFocusHighlightEnabled(false);
+        if (android.os.Build.VERSION.SDK_INT >= 23) {         // setForeground есть только с Android 6.0
+            Drawable old = v.getForeground();
+            v.setForeground(old == null ? ring() : new LayerDrawable(new Drawable[]{old, ring()}));
+        }
     }
 
     private static boolean candidate(View v) {

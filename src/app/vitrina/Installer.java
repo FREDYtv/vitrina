@@ -7,8 +7,11 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
+import android.net.Uri;
+import android.os.Build;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -17,9 +20,24 @@ import java.util.List;
 
 public class Installer {
     static final String CH_DL = "downloads", CH_INST = "install", CH_DONE = "installed", CH_UPD = "updates";
+    private static final String MIME_APK = "application/vnd.android.package-archive";
+
+    static NotificationManager nm(Context c) { return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); }
+
+    /** Совместимый конструктор уведомления: каналы и конструктор с каналом появились в Android 8.0 (API 26). */
+    static Notification.Builder builder(Context c, String channel) {
+        return Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, channel) : new Notification.Builder(c);
+    }
+
+    /** Цвет уведомления (setColor есть с Android 5.0). */
+    static Notification.Builder color(Notification.Builder b, int color) {
+        if (Build.VERSION.SDK_INT >= 21) b.setColor(color);
+        return b;
+    }
 
     static void ensureChannels(Context c) {
-        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (Build.VERSION.SDK_INT < 26) return;                      // до Android 8.0 каналов нет
+        NotificationManager nm = nm(c);
         nm.createNotificationChannel(new NotificationChannel(CH_DL, "Загрузки", NotificationManager.IMPORTANCE_LOW));
         nm.createNotificationChannel(new NotificationChannel(CH_INST, "Установка", NotificationManager.IMPORTANCE_DEFAULT));
         nm.createNotificationChannel(new NotificationChannel(CH_DONE, "Установлено", NotificationManager.IMPORTANCE_DEFAULT));
@@ -54,7 +72,7 @@ public class Installer {
         if (largeIcon == null) {
             try {
                 // рисуем саму иконку приложения (адаптивную), ту же, что в лаунчере
-                android.graphics.drawable.Drawable ic = c.getDrawable(R.mipmap.ic_launcher);
+                android.graphics.drawable.Drawable ic = c.getResources().getDrawable(R.mipmap.ic_launcher);
                 android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(192, 192, android.graphics.Bitmap.Config.ARGB_8888);
                 ic.setBounds(0, 0, 192, 192);
                 ic.draw(new android.graphics.Canvas(b));
@@ -69,6 +87,7 @@ public class Installer {
      * в положении «Установка». Сверяем состояние с системой: когда сессии уже нет, возвращаем кнопку.
      */
     static void recoverStuck(final Context c) {
+        if (Build.VERSION.SDK_INT < 21) return;                      // сессий PackageInstaller нет — и восстановлять нечего
         final List<String> pk = Installs.installing();
         if (pk.isEmpty()) return;
         App.io.execute(new Runnable() {
@@ -93,7 +112,8 @@ public class Installer {
 
     /** Общая обработка успешной установки (системный установщик и режим root). */
     static void onInstalled(Context c, String pkg, String label) {
-        try { c.getSystemService(NotificationManager.class).cancel(pkg.hashCode()); } catch (Throwable ignored) { }
+        try { nm(c).cancel(pkg.hashCode()); } catch (Throwable ignored) { }
+        Prefs.setConflict(pkg, false);
         Installs.set(pkg, new Installs.St(Installs.SUCCESS));
         Installs.clearSession(pkg);
         ApkCache.keepOrDelete(c, pkg);
@@ -105,7 +125,7 @@ public class Installer {
         Runnable r = new Runnable() {
             @Override public void run() {
                 Installs.clearSession(pkg);
-                try { c.getSystemService(NotificationManager.class).cancel(pkg.hashCode()); } catch (Throwable ignored) { }
+                try { nm(c).cancel(pkg.hashCode()); } catch (Throwable ignored) { }
                 List<File> files = listFiles(c, pkg);
                 if (files.isEmpty()) Installs.set(pkg, new Installs.St(Installs.IDLE));
                 else { Installs.putReady(pkg, files); Installs.set(pkg, new Installs.St(Installs.READY)); }
@@ -117,7 +137,7 @@ public class Installer {
     /** Кнопка «Отмена» во время установки: закрываем сессию установщика (или root-команду) и сбрасываем состояние. */
     static void cancelInstall(final Context c, final String pkg) {
         final Integer id = Installs.sessionOf(pkg);
-        if (id != null) {
+        if (id != null && Build.VERSION.SDK_INT >= 21) {
             App.io.execute(new Runnable() {
                 @Override public void run() {
                     try { c.getPackageManager().getPackageInstaller().abandonSession(id); } catch (Throwable ignored) { }
@@ -136,7 +156,20 @@ public class Installer {
         if (Installs.isCancelled(pkg)) { Installs.clearCancel(pkg); resetAfterAbort(c, pkg); return; }
         if (o.error == null) { onInstalled(c, pkg, label); return; }
         Installs.set(pkg, new Installs.St(Installs.FAILED, o.error));
+        if (o.error != null && o.error.contains("Подпись отличается")) Prefs.setConflict(pkg, true);   // та же пометка, что и для сессии установщика
         if (o.badFile) deleteRec(workDir(c, pkg));        // остальное (нет места, другая подпись) — файл остаётся для повтора
+    }
+
+    /** Сверяет подпись APK с установленным приложением: при расхождении помечает конфликт и не даёт начать установку. */
+    private static void checkSignature(Context c, String pkg, File apk) throws IOException {
+        if (Util.installedVersion(c, pkg) < 0) return;             // приложение не установлено — конфликта с чем-либо не будет
+        String apkSi = Util.apkSignatureSha256(c, apk);
+        String instSi = Util.signatureSha256Of(c, pkg);
+        if (apkSi == null || instSi == null) return;              // не смогли прочитать — решит системный установщик
+        if (!UpdateMath.sameFingerprint(apkSi, instSi)) {
+            Prefs.setConflict(pkg, true);
+            throw new IOException("Подпись скачанного файла не совпадает с установленным приложением — обновиться поверх нельзя. Удалите приложение и установите заново из RuStore.");
+        }
     }
 
     static void deleteRec(File f) {
@@ -148,12 +181,16 @@ public class Installer {
 
     /** Отправляет файлы в сессию PackageInstaller. Системный диалог подтверждения покажет InstallReceiver. */
     static void commit(Context c, String pkg, String label, List<File> apks) throws IOException {
+        // Заранее сверяем подпись скачанного файла с установленным приложением: конфликт виден до любой установки (и root тоже)
+        checkSignature(c, pkg, apks.get(0));
         if (Prefs.installerMode() == 2) {
             if (RootInstaller.available()) { commitRoot(c, pkg, label, apks); return; }
             Installs.set(pkg, new Installs.St(Installs.INSTALLING, "Root недоступен — обычная установка…"));
         }
-        // Режим «Intent» умеет ставить только один APK; приложения со splits идут через сессию.
-        if (Prefs.installerMode() == 1 && apks.size() == 1) { commitIntent(c, pkg, label, apks.get(0)); return; }
+        // Сессии PackageInstaller есть только с Android 5.0, а режим «Intent» умеет ставить только один APK.
+        boolean legacy = Build.VERSION.SDK_INT < 21;
+        if ((Prefs.installerMode() == 1 || legacy) && apks.size() == 1) { commitIntent(c, pkg, label, apks.get(0)); return; }
+        if (legacy) throw new IOException("Для Android 4.x нужен один APK: включите «Универсальный APK» в настройках");
         PackageInstaller pi = c.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         p.setAppPackageName(pkg);
@@ -172,7 +209,7 @@ public class Installer {
             }
             Intent i = new Intent(c, InstallReceiver.class).setAction(InstallReceiver.ACTION)
                     .putExtra("pkg", pkg).putExtra("label", label);
-            PendingIntent pend = PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+            PendingIntent pend = PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT | UI.piMutable());
             Installs.set(pkg, new Installs.St(Installs.INSTALLING, "Подтвердите установку"));
             s.commit(pend.getIntentSender());
         } catch (IOException | RuntimeException e) {
@@ -185,9 +222,20 @@ public class Installer {
 
     private static void commitIntent(Context c, String pkg, String label, File apk) {
         Intent i = new Intent(Intent.ACTION_INSTALL_PACKAGE)
-                .setDataAndType(ApkProvider.uriFor(pkg, apk), "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true);
+        if (Build.VERSION.SDK_INT < 24) {
+            // До Android 7.0 системный установщик надёжно работает только с file:// — кладём APK в доступный ему каталог
+            try {
+                i.setDataAndType(legacyUri(c, apk), MIME_APK);
+            } catch (IOException e) {
+                Installs.set(pkg, new Installs.St(Installs.FAILED, e.getMessage()));
+                return;
+            }
+        } else {
+            i.setDataAndType(ApkProvider.uriFor(pkg, apk), MIME_APK)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        }
         List<File> files = new ArrayList<>();
         files.add(apk);
         // Результат этого установщика нам не приходит: оставляем файл «готовым», страница приложения сама увидит установку.
@@ -201,6 +249,23 @@ public class Installer {
         }
         Installs.set(pkg, new Installs.St(Installs.READY));
         notifyAction(c, pkg, label, "Нажмите, чтобы установить", i);
+    }
+
+    /** Копирует APK во внешний каталог приложения, который прочтёт системный установщик Android 4.x. */
+    private static Uri legacyUri(Context c, File apk) throws IOException {
+        File dir = c.getExternalFilesDir("apk");
+        if (dir == null) throw new IOException("Нет доступа к памяти устройства для установки");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Не удалось создать каталог для установки");
+        File dst = new File(dir, apk.getName());
+        File[] old = dir.listFiles();
+        if (old != null) for (File f : old) if (!f.equals(dst)) deleteRec(f);
+        try (InputStream in = new FileInputStream(apk); OutputStream out = new FileOutputStream(dst)) {
+            byte[] buf = new byte[65536];
+            int r;
+            while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+        }
+        dst.setReadable(true, false);
+        return Uri.fromFile(dst);
     }
 
     /** Ставит уже скачанные файлы (режим без автоустановки или повтор после отмены). */
@@ -240,12 +305,11 @@ public class Installer {
         try {
             ensureChannels(c);
             PendingIntent pi = PendingIntent.getActivity(c, pkg.hashCode(), target,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            Notification n = new Notification.Builder(c, channel)
-                    .setSmallIcon(R.drawable.ic_notify).setColor(0xFF0A6EFF).setLargeIcon(largeIcon(c))
+                    PendingIntent.FLAG_UPDATE_CURRENT | UI.piImmutable());
+            Notification n = color(builder(c, channel).setSmallIcon(R.drawable.ic_notify), 0xFF0A6EFF).setLargeIcon(largeIcon(c))
                     .setContentTitle(label).setContentText(text)
                     .setContentIntent(pi).setAutoCancel(true).build();
-            c.getSystemService(NotificationManager.class).notify(pkg.hashCode(), n);
+            nm(c).notify(pkg.hashCode(), n);
         } catch (Throwable ignored) { }
     }
 

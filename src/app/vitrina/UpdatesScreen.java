@@ -15,6 +15,7 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
     private final Map<String, TextView> btns = new HashMap<>();
     private final Map<String, Models.Info> infos = new HashMap<>();
     private final Map<String, TextView> verViews = new HashMap<>();
+    private final Map<String, TextView> errViews = new HashMap<>();
     private final Map<String, Wn> wnViews = new HashMap<>();
 
     /** Блок «Что нового» под строкой обновления: рамка, подпись, текст и подсказка «Показать всё». */
@@ -48,6 +49,8 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
 
     @Override void onShow() {
         Installs.add(this);
+        Updates.pruneUninstalled(ctx);                      // удалённые приложения убираем из списков (например, после «Удалить» в разделе переустановки)
+        host.setBadge(Updates.updates.size());
         if (Prefs.checkOnStart()) Updates.scanIfStale(ctx);   // выключено: проверяем только по кнопке, результат хранится между запусками
         Installer.recoverStuck(ctx);
         render();
@@ -72,8 +75,11 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         btns.clear();
         infos.clear();
         verViews.clear();
+        errViews.clear();
         wnViews.clear();
         final Context c = ctx;
+        final java.util.List<Updates.Item> pending = new java.util.ArrayList<>(), conflicted = new java.util.ArrayList<>();
+        for (Updates.Item it : Updates.updates) (Prefs.isConflict(it.info.pkg) ? conflicted : pending).add(it);
 
         if (Updates.scanning) {
             status.setText("Проверяем установленные приложения: " + Updates.done + " из " + Updates.total
@@ -90,16 +96,39 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         } else if (Updates.updates.isEmpty()) {
             status.setText("Все приложения из каталога RuStore актуальны · проверено " + ago(Updates.lastScan));
         } else {
-            status.setText("Доступно обновлений: " + Updates.updates.size() + " · проверено " + ago(Updates.lastScan));
+            status.setText((pending.isEmpty() ? "Все обновляемые приложения актуальны" : "Доступно обновлений: " + pending.size())
+                    + " · проверено " + ago(Updates.lastScan));
         }
-
-        if (!Updates.updates.isEmpty()) {
-            listBox.addView(UI.button(c, "Обновить все (" + Updates.updates.size() + ")", true, new View.OnClickListener() {
-                @Override public void onClick(View v) { updateAll(); }
-            }), UI.lp(UI.MATCH, 48, 16, 4, 16, 8));
-            for (Updates.Item it : Updates.updates) listBox.addView(updateRow(it));
-            loadDetails();
+        if (!Updates.scanning && Updates.lastScan != 0 && Updates.error == null && Updates.total > 0) {
+            status.append("\nПроверено приложений: " + Updates.total + " · обновления: " + pending.size()
+                    + (conflicted.isEmpty() ? "" : " · требует переустановки: " + conflicted.size())
+                    + " · актуальны: " + Updates.current.size()
+                    + (Updates.maybe.isEmpty() ? "" : " · возможно: " + Updates.maybe.size())
+                    + (Updates.notFound.isEmpty() ? "" : " · нет в RuStore: " + Updates.notFound.size()));
         }
+        if (!pending.isEmpty()) {
+            final int ready = countReady(pending);
+            if (ready > 0) {
+                listBox.addView(UI.button(c, "Установить все (" + ready + ")", true, new View.OnClickListener() {
+                    @Override public void onClick(View v) { installAll(); }
+                }), UI.lp(UI.MATCH, 48, 16, 4, 16, 8));
+                listBox.addView(UI.button(c, "Обновить все (" + pending.size() + ")", false, new View.OnClickListener() {
+                    @Override public void onClick(View v) { updateAll(); }
+                }), UI.lp(UI.MATCH, 48, 16, 0, 16, 8));
+            } else {
+                listBox.addView(UI.button(c, "Обновить все (" + pending.size() + ")", true, new View.OnClickListener() {
+                    @Override public void onClick(View v) { updateAll(); }
+                }), UI.lp(UI.MATCH, 48, 16, 4, 16, 8));
+            }
+            for (Updates.Item it : pending) listBox.addView(updateRow(it));
+        }
+        if (!conflicted.isEmpty()) {
+            listBox.addView(Comp.sectionTitle(c, "Требует переустановки (" + conflicted.size() + ")", null, null));
+            listBox.addView(UI.tv(c, "Приложение установлено с другой подписью (другой магазин или ручная установка). Android не ставит обновление "
+                    + "поверх такой версии — удалите приложение и установите заново из RuStore.", 12.5f, T.text2, 0), UI.lp(UI.MATCH, UI.WRAP, 20, 0, 20, 8));
+            for (Updates.Item it : conflicted) listBox.addView(updateRow(it));
+        }
+        if (!Updates.updates.isEmpty()) loadDetails();
         if (!Updates.skipped.isEmpty()) {
             LinearLayout sk = Cards.card(c);
             sk.setLayoutParams(UI.lp(UI.MATCH, UI.WRAP, 16, 14, 16, 4));
@@ -204,16 +233,40 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         verViews.put(info.pkg, verLine);
         r.addView(t, UI.lp(0, UI.WRAP, 14, 0, 8, 0));
         ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = 1;
-        final TextView b = UI.button(ctx, "Обновить", false, null);
+        final boolean conflict = Prefs.isConflict(info.pkg);
+        final TextView b = UI.button(ctx, conflict ? "Удалить" : "Обновить", false, null);
         b.setMinHeight(UI.dp(38));
         b.setPadding(UI.dp(16), 0, UI.dp(16), 0);
-        b.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { act(info); }
-        });
-        btns.put(info.pkg, b);
-        paint(b, Installs.get(info.pkg));
+        if (conflict) {
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { uninstall(info.pkg); }
+            });
+        } else {
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { act(info); }
+            });
+            btns.put(info.pkg, b);
+        }
         r.addView(b);
         box.addView(r);
+
+        // Пояснение под строкой: причина ошибки установки или «конфликт подписи»
+        final TextView errLine = UI.tv(ctx, "", 12.5f, T.danger, 0);
+        errLine.setLineSpacing(0, 1.12f);
+        errLine.setPadding(UI.dp(16), 0, UI.dp(16), UI.dp(8));
+        errLine.setVisibility(View.GONE);
+        box.addView(errLine);
+        errViews.put(info.pkg, errLine);
+        if (conflict) {
+            String src = "";
+            try { src = Updates.sourceName(Updates.source(ctx.getPackageManager(), info.pkg)); } catch (Throwable ignored) { }
+            errLine.setTextColor(T.text2);
+            errLine.setText("Подпись не совпадает с RuStore" + (src.isEmpty() ? "" : " (установлено: " + src + ")")
+                    + " — обновить поверх нельзя. Удалите приложение и установите заново.");
+            errLine.setVisibility(View.VISIBLE);
+        } else {
+            paint(b, Installs.get(info.pkg), info.pkg);
+        }
 
         // «Что нового»: отдельная карточка под строкой. Подпись и «Показать всё» подсказывают, что её можно раскрыть
         final Wn w = new Wn();
@@ -282,7 +335,7 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         final java.util.List<Updates.Item> todo = new java.util.ArrayList<>();
         for (Updates.Item it : Updates.updates) {
             if (Updates.details.containsKey(detailKey(it))) applyDetail(it);
-            else if (todo.size() < 40) todo.add(it);
+            else if (todo.size() < (Prefs.fast() ? 8 : 40)) todo.add(it);      // быстрый режим: меньше запросов за подробностями
         }
         if (todo.isEmpty()) return;
         Updates.detailsLoading = true;
@@ -332,7 +385,7 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
                 .setPositiveButton("Не проверять", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
                         Prefs.setBlacklisted(it.info.pkg, true);
-                        Updates.removeUpdated(it.info.pkg);
+                        Updates.removeFromLists(it.info.pkg);
                         host.setBadge(Updates.updates.size());
                         render();
                     }
@@ -359,10 +412,28 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         else DownloadService.start(ctx, info);
     }
 
+    private int countReady(java.util.List<Updates.Item> pending) {
+        int n = 0;
+        for (Updates.Item it : pending) if (Installs.get(it.info.pkg).kind == Installs.READY) n++;
+        return n;
+    }
+
+    /** Ставит все уже скачанные обновления; системные окна подтверждения идут одно за другим. */
+    private void installAll() {
+        if (!MainActivity.canInstall(ctx)) { MainActivity.askInstallPermission(host.activity()); return; }
+        int n = 0;
+        for (Updates.Item it : Updates.updates) {
+            if (Prefs.isConflict(it.info.pkg)) continue;
+            if (Installs.get(it.info.pkg).kind == Installs.READY) { Installer.commitReady(ctx, it.info.pkg, it.info.name); n++; }
+        }
+        host.toast(n > 0 ? "Установка запущена: " + n : "Нет готовых к установке");
+    }
+
     private void updateAll() {
         if (!MainActivity.canInstall(ctx)) { MainActivity.askInstallPermission(host.activity()); return; }
         int n = 0;
         for (Updates.Item it : Updates.updates) {
+            if (Prefs.isConflict(it.info.pkg)) continue;
             Installs.St st = Installs.get(it.info.pkg);
             if (st.kind == Installs.IDLE || st.kind == Installs.FAILED || st.kind == Installs.SUCCESS) {
                 DownloadService.start(ctx, it.info);
@@ -372,7 +443,12 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
         host.toast(n > 0 ? "Загрузка запущена: " + n : "Обновления уже загружаются");
     }
 
-    private void paint(TextView b, Installs.St st) {
+    private void uninstall(String pkg) {
+        try { ctx.startActivity(new android.content.Intent(android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:" + pkg))); }
+        catch (Throwable t) { host.toast("Не удалось открыть удаление"); }
+    }
+
+    private void paint(TextView b, Installs.St st, String pkg) {
         switch (st.kind) {
             case Installs.PREPARING: b.setText("Ожидание…"); break;
             case Installs.DOWNLOADING: b.setText(st.percent() >= 0 ? st.percent() + "%" : "…"); break;
@@ -382,12 +458,20 @@ public class UpdatesScreen extends Screen implements Installs.Listener {
             case Installs.SUCCESS: b.setText("Готово"); break;
             default: b.setText("Обновить");
         }
+        TextView err = errViews.get(pkg);
+        if (err != null) {
+            boolean show = st.kind == Installs.FAILED && st.msg != null && !st.msg.isEmpty();
+            err.setText(show ? st.msg : "");
+            err.setVisibility(show ? View.VISIBLE : View.GONE);
+        }
     }
 
     @Override public void onChange(String pkg, Installs.St st) {
         if (!alive) return;
         TextView b = btns.get(pkg);
-        if (b != null) paint(b, st);
+        if (b != null) paint(b, st, pkg);
+        if (st.kind == Installs.FAILED && Prefs.isConflict(pkg)) { render(); return; }   // переводим строку в «Требует переустановки»
+        if (st.kind == Installs.READY) { render(); return; }                            // появилась кнопка «Установить все»
         if (st.kind == Installs.SUCCESS) {
             Updates.removeUpdated(pkg);
             host.setBadge(Updates.updates.size());

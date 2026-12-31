@@ -58,13 +58,14 @@ public class DownloadService extends Service {
         }
         // после ошибки (и после перезапуска приложения, если на диске остались недокачанные части) докачиваем, а не начинаем с нуля
         final boolean resume = Installs.get(info.pkg).kind == Installs.FAILED || hasPartial(c, info.pkg);
+        Installs.clearCancel(info.pkg);     // сбрасываем старую отмену именно здесь: отмена после этого уже не теряется
         Installs.set(info.pkg, new Installs.St(Installs.PREPARING));
         icons.put(info.pkg, info.icon == null ? "" : info.icon);
         Intent i = new Intent(c, DownloadService.class)
                 .putExtra("pkg", info.pkg).putExtra("appId", info.appId).putExtra("label", info.name)
                 .putExtra("resume", resume).putExtra("save", save).putExtra("ver", info.versionName.isEmpty() ? String.valueOf(info.versionCode) : info.versionName);
         try {
-            c.startForegroundService(i);
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
         } catch (RuntimeException e) {
             Installs.set(info.pkg, new Installs.St(Installs.FAILED, "Система не разрешила запуск загрузки в фоне"));
         }
@@ -72,6 +73,21 @@ public class DownloadService extends Service {
 
     /** Ссылка на значок приложения по пакету: понадобится при сохранении файла в «Загрузки». */
     private static final java.util.Map<String, String> icons = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Активные соединения по пакету: кнопка «Отмена» разрывает их, чтобы не ждать таймаута чтения. */
+    private static final java.util.Map<String, java.util.List<HttpURLConnection>> conns = new java.util.concurrent.ConcurrentHashMap<>();
+
+    static synchronized void track(String pkg, HttpURLConnection c) {
+        java.util.List<HttpURLConnection> l = conns.get(pkg);
+        if (l == null) { l = new java.util.concurrent.CopyOnWriteArrayList<>(); conns.put(pkg, l); }
+        l.add(c);
+    }
+
+    /** Прерывает текущие соединения загрузки этого пакета (вызывается из Installs.cancel). */
+    static void abort(String pkg) {
+        java.util.List<HttpURLConnection> l = conns.get(pkg);
+        if (l != null) for (HttpURLConnection c : l) { try { c.disconnect(); } catch (Throwable ignored) { } }
+    }
 
     private static boolean isPartName(String name) { return name.matches("part\\d+\\.zip") || ParallelDl.isTempName(name); }
 
@@ -85,7 +101,7 @@ public class DownloadService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        nm = getSystemService(NotificationManager.class);
+        nm = Installer.nm(this);
         Installer.ensureChannels(this);
     }
 
@@ -124,15 +140,22 @@ public class DownloadService extends Service {
                     Installer.deleteRec(Installer.workDir(DownloadService.this, pkg));
                     Installs.set(pkg, new Installs.St(Installs.FAILED, h.getMessage()));
                 } catch (Throwable t) {
-                    // Частично скачанные части оставляем: следующая попытка продолжит с места остановки
-                    boolean partial = false;
-                    File[] fs = Installer.workDir(DownloadService.this, pkg).listFiles();
-                    if (fs != null) for (File f : fs) if (isPartName(f.getName()) && f.length() > 0) partial = true;
-                    Installs.set(pkg, new Installs.St(Installs.FAILED, Http.friendly(t)
-                            + (partial ? " Повторите — загрузка продолжится с места остановки." : "")));
+                    if (Installs.isCancelled(pkg)) {
+                        // соединение оборвано кнопкой «Отмена» — это не ошибка
+                        Installer.deleteRec(Installer.workDir(DownloadService.this, pkg));
+                        Installs.set(pkg, new Installs.St(Installs.IDLE));
+                    } else {
+                        // Частично скачанные части оставляем: следующая попытка продолжит с места остановки
+                        boolean partial = false;
+                        File[] fs = Installer.workDir(DownloadService.this, pkg).listFiles();
+                        if (fs != null) for (File f : fs) if (isPartName(f.getName()) && f.length() > 0) partial = true;
+                        Installs.set(pkg, new Installs.St(Installs.FAILED, Http.friendly(t)
+                                + (partial ? " Повторите — загрузка продолжится с места остановки." : "")));
+                    }
                 } finally {
                     try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable ignored) { }
                     try { if (wf != null && wf.isHeld()) wf.release(); } catch (Throwable ignored) { }
+                    conns.remove(pkg);
                     Installs.clearCancel(pkg);
                     activePct.remove(pkg); activeLabel.remove(pkg); lastUiAt.remove(pkg);
                     if (pending.get() > 1) refreshNotification(true);
@@ -162,13 +185,24 @@ public class DownloadService extends Service {
             } catch (BadHash h) {
                 throw h;
             } catch (IOException e) {
-                if (++attempt >= 3 || Installs.isCancelled(pkg)) throw e;
+                if (++attempt >= 3 || Installs.isCancelled(pkg) || !retryable(e)) throw e;
                 Installs.set(pkg, new Installs.St(Installs.PREPARING, "Связь прервалась, повторяем (" + (attempt + 1) + " из 3)…"));
                 try { Thread.sleep(2000L * attempt); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw e; }
                 check(pkg);
                 resume = true;
             }
         }
+    }
+
+    /** Повторяем только то, что может пройти со временем: сеть, таймауты, 5xx. Постоянные ошибки (4xx, нет места, битый архив) — сразу наружу. */
+    private static boolean retryable(IOException e) {
+        if (e instanceof Http.HttpError) {
+            int code = ((Http.HttpError) e).code;
+            return code >= 500 || code == 408 || code == 429;
+        }
+        String m = e.getMessage();
+        if (m == null) return true;
+        return !m.contains("Не хватает места") && !m.contains("В архиве нет APK") && !m.contains("RuStore не отдал ссылку");
     }
 
     private void work(String pkg, long appId, String label, boolean saveOnly, String ver, boolean resume) throws Exception {
@@ -184,7 +218,6 @@ public class DownloadService extends Service {
     private void doWork(String pkg, long appId, String label, boolean saveOnly, String ver, boolean resume) throws Exception {
         // обновление уже установленного приложения берём для типа этого устройства
         if (Util.installedVersion(this, pkg) >= 0) Http.forcedTv.set(Prefs.isTv()); else Http.forcedTv.remove();
-        Installs.clearCancel(pkg);
         Installs.set(pkg, new Installs.St(Installs.PREPARING));
         List<Models.Link> links = Api.downloadLinks(appId, Util.installedVersion(this, pkg) < 0);
         check(pkg);
@@ -203,7 +236,7 @@ public class DownloadService extends Service {
             List<String> savedNames = new ArrayList<>();       // под какими именами файлы реально сохранены
             String where = saveToDownloads(apks, label, ver, savedNames);
             Prefs.rememberSaved(savedNames, pkg, icons.get(pkg), label);
-            ApkCache.keepOrDelete(this, pkg);
+            Installer.deleteRec(Installer.workDir(this, pkg));   // файлы уже в «Загрузках» — вторая копия в кеше не нужна
             Installs.set(pkg, new Installs.St(Installs.SAVED, where));
             Installer.notifyAction(this, pkg, label, "Сохранено: " + where,
                     new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -402,7 +435,7 @@ public class DownloadService extends Service {
             final long beforeF = before, totalF = total;
             try {
                 ParallelDl.download(url, target, expected, threads, new ParallelDl.Sink() {
-                    @Override public void prepare(HttpURLConnection conn) { Http.cdnHeaders(conn); }
+                    @Override public void prepare(HttpURLConnection conn) { Http.cdnHeaders(conn); track(pkg, conn); }
                     @Override public void progress(long done) { report(pkg, label, beforeF, done, totalF); }
                     @Override public boolean cancelled() { return Installs.isCancelled(pkg); }
                 });
@@ -414,7 +447,8 @@ public class DownloadService extends Service {
                 throw new Cancelled();
             }
         }
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection c = Http.open(url);
+        track(pkg, c);
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
         Http.cdnHeaders(c);
@@ -429,7 +463,7 @@ public class DownloadService extends Service {
             boolean append = have > 0 && code == 206;
             if (code != 200 && !append) throw new IOException("Сервер файлов ответил HTTP " + code);
             if (!append) have = 0;
-            long len = c.getContentLengthLong();
+            long len = Http.contentLength(c);
             if (total <= 0 && len > 0) total = len + have;
             long written = have;
             try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(target, append)) {
@@ -484,11 +518,11 @@ public class DownloadService extends Service {
 
     private Notification notification(String label, int pct, int queued) {
         PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT | UI.piImmutable());
         String text = pct >= 0 ? "Загрузка: " + pct + "%" : "Подготовка…";
         if (queued > 0) text += "  ·  в очереди: " + queued;
-        return new Notification.Builder(this, Installer.CH_DL)
-                .setSmallIcon(R.drawable.ic_notify).setColor(0xFF0A6EFF).setLargeIcon(Installer.largeIcon(this))
+        return Installer.color(Installer.builder(this, Installer.CH_DL).setSmallIcon(R.drawable.ic_notify), 0xFF0A6EFF)
+                .setLargeIcon(Installer.largeIcon(this))
                 .setContentTitle(label).setContentText(text)
                 .setOngoing(true).setOnlyAlertOnce(true)
                 .setProgress(100, Math.max(pct, 0), pct < 0)

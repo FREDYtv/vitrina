@@ -22,6 +22,7 @@ public class SearchScreen extends Screen {
     private final String initial;
     private EditText et;
     private View clearBtn;
+    private TextView catalogBtn;
     private ScrollView sv;
     private LinearLayout list;
     private StateView state;
@@ -76,7 +77,8 @@ public class SearchScreen extends Screen {
         field.addView(clearBtn);
         bar.addView(field, UI.lp(0, 48, 0, 0, 0, 0));
         ((LinearLayout.LayoutParams) field.getLayoutParams()).weight = 1;
-        bar.addView(Comp.catalogChip(c, host, true), UI.lp(UI.WRAP, 34, 8, 0, 0, 0));
+        catalogBtn = Comp.catalogChip(c, host, true);
+        bar.addView(catalogBtn, UI.lp(UI.WRAP, 34, 8, 0, 0, 0));
         if (!embedded) {
             View homeBtn = Comp.homeBtn(c, backBtn);
             if (homeBtn != null) bar.addView(homeBtn);
@@ -102,9 +104,9 @@ public class SearchScreen extends Screen {
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
         if (bottom) root.addView(bar);       // строка ввода внизу: достаёт большой палец, поднимается над клавиатурой
 
-        sv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
-            @Override public void onScrollChange(View v, int x, int y, int ox, int oy) {
-                if (resultsMode && more && !loading && y + sv.getHeight() >= list.getHeight() - UI.dp(500)) loadPage();
+        UI.onScroll(sv, new Runnable() {
+            @Override public void run() {
+                if (resultsMode && more && !loading && sv.getScrollY() + sv.getHeight() >= list.getHeight() - UI.dp(500)) loadPage();
             }
         });
         et.addTextChangedListener(new TextWatcher() {
@@ -257,8 +259,9 @@ public class SearchScreen extends Screen {
 
     // ---------- результаты ----------
 
-    /** Каталог сменили, пока открыт поиск: остаёмся на экране и заново показываем результаты по тому же запросу. */
+    /** Каталог сменили (в том числе из настроек), пока открыта эта вкладка: обновляем надпись и результаты. */
     @Override void onCatalogChanged() {
+        if (catalogBtn != null) catalogBtn.setText(Comp.catalogLabel(true));
         if (resultsMode && query != null && !query.isEmpty()) submit(query);
     }
 
@@ -309,7 +312,7 @@ public class SearchScreen extends Screen {
                             if (fSort) rebuild();
                             else for (Models.Brief b : r.items) if (passes(b)) { list.addView(rowFor(b)); shown++; }
                             if (!fSort) checkAutoLoad();
-                            if (p == 0 && r.items.isEmpty()) {
+                            if (p == 0 && r.items.isEmpty() && !fSort) {      // при сортировке заглушку рисует rebuild()
                                 TextView t = UI.tv(ctx, "Ничего не найдено по запросу «" + q + "»", 15, T.text2, 0);
                                 t.setGravity(Gravity.CENTER);
                                 list.addView(t, UI.lp(UI.MATCH, UI.WRAP, 32, 60, 32, 0));
@@ -397,8 +400,9 @@ public class SearchScreen extends Screen {
             });
         }
         for (Models.Brief b : v) if (passes(b)) { list.addView(rowFor(b)); shown++; }
-        if (shown == 0 && !loaded.isEmpty() && !more) {
-            TextView t = UI.tv(ctx, "Ничего не подошло под выбранные фильтры", 15, T.text2, 0);
+        if (shown == 0 && !more) {
+            String msg = loaded.isEmpty() ? "Ничего не найдено по запросу «" + query + "»" : "Ничего не подошло под выбранные фильтры";
+            TextView t = UI.tv(ctx, msg, 15, T.text2, 0);
             t.setGravity(Gravity.CENTER);
             list.addView(t, UI.lp(UI.MATCH, UI.WRAP, 32, 60, 32, 0));
         }
@@ -418,7 +422,7 @@ public class SearchScreen extends Screen {
         static void add(LinearLayout l, Context c) {
             android.widget.ProgressBar pb = new android.widget.ProgressBar(c);
             pb.setTag(TAG);
-            pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(T.accent));
+            UI.progressTint(pb);
             l.addView(pb, UI.lp(32, 32, 0, 16, 0, 16));
             ((LinearLayout.LayoutParams) pb.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
         }

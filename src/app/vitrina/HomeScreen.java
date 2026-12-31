@@ -18,9 +18,8 @@ public class HomeScreen extends Screen {
             {"Такси и транспорт", "такси"}, {"Образование", "обучение"}, {"Здоровье и фитнес", "фитнес"},
             {"Фото и редакторы", "фоторедактор"}, {"Книги и чтение", "книги"}, {"Госуслуги и документы", "госуслуги"},
             {"Погода", "погода"}, {"Офис и работа", "офис"}, {"Файлы и утилиты", "файловый менеджер"}};
-    /** По умолчанию: прежние семь полок плюс нейросети, покупки, образование и госуслуги. */
-    static final int DEFAULT_MASK = (1 << 0) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7)
-            | (1 << 8) | (1 << 9) | (1 << 11) | (1 << 15);
+    /** По умолчанию: прежние семь полок плюс нейросети, покупки, образование и госуслуги (значение задано в Prefs.DEFAULT_SHELVES_MASK). */
+    static final int DEFAULT_MASK = Prefs.DEFAULT_SHELVES_MASK;
     /** Подборки для ТВ: поиск по каталогу RuStore (отдельного ТВ-фильтра в API нет), запросы подобраны под телевизор. */
     static final String[][] TV_SHELVES = {
             {"Онлайн-кинотеатры", "кино"}, {"ТВ и IPTV", "iptv"}, {"Видеоплееры", "плеер"}, {"Музыка", "музыка"},
@@ -44,7 +43,8 @@ public class HomeScreen extends Screen {
 
     @Override int maxWidthDp() { return Prefs.isTv() ? 1600 : 1000; }
 
-    private LinearLayout histBox, favBox, recentBox;
+    private LinearLayout bannerBox, histBox, favBox, recentBox;
+    private UpdateFlow bannerFlow;
     private boolean alive = true;
 
     @Override View build(final Context c) {
@@ -64,6 +64,11 @@ public class HomeScreen extends Screen {
         col.addView(head, UI.lp(UI.MATCH, UI.WRAP, 20, 12, 20, 0));
         col.addView(UI.tv(c, Prefs.catalogTv() ? "Подборки для ТВ · без рекламы и трекеров" : "Каталог RuStore · без рекламы и трекеров", 13.5f, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 20, 2, 20, 8));
         col.addView(Comp.catalogChip(c, host, false), UI.lp(UI.WRAP, 38, 20, 0, 20, 12));
+
+        bannerBox = UI.col(c);
+        col.addView(bannerBox);
+        refreshBanner(c);
+        checkBanner(c);
 
         LinearLayout pill = UI.row(c);
         pill.setPadding(UI.dp(16), 0, UI.dp(16), 0);
@@ -113,7 +118,10 @@ public class HomeScreen extends Screen {
                 }
             }
         }
-        for (final String[] sh : shown) {
+        final java.util.List<String[]> winning = shown;
+        int shelfLimit = Prefs.fast() ? 6 : winning.size();   // быстрый режим: меньше полок — меньше запросов и видов
+        for (int si = 0; si < winning.size() && si < shelfLimit; si++) {
+            final String[] sh = winning.get(si);
             final View shelfTitle = Comp.sectionTitle(c, sh[0], "Все", new Runnable() {
                 @Override public void run() { host.openSearch(sh[1]); }
             });
@@ -140,12 +148,13 @@ public class HomeScreen extends Screen {
                 try {
                     // берём случайную из первых двух страниц выдачи и перемешиваем: полка не одна и та же изо дня в день
                     java.util.Random rnd = new java.util.Random(Prefs.homeSeed() * 31 + query.hashCode());
-                    int page = Prefs.homeDaily() ? rnd.nextInt(2) : 0;
+                    int page = Prefs.homeDaily() && !Prefs.fast() ? rnd.nextInt(2) : 0;   // быстрый режим: всегда первая страница
                     Models.Page<Models.Brief> p = Api.search(query, page, 24);
                     if (p.items.size() < 8 && page > 0) p = Api.search(query, 0, 24);
                     final java.util.List<Models.Brief> shown = new java.util.ArrayList<>(p.items);
                     if (Prefs.homeDaily()) java.util.Collections.shuffle(shown, rnd);
-                    while (shown.size() > 18) shown.remove(shown.size() - 1);
+                    int cap = Prefs.fast() ? 12 : 18;      // быстрый режим: меньше карточек в полке
+                    while (shown.size() > cap) shown.remove(shown.size() - 1);
                     App.main.post(new Runnable() {
                         @Override public void run() {
                             if (!alive) return;
@@ -209,6 +218,46 @@ public class HomeScreen extends Screen {
         recentBox.addView(Comp.shelfRow(ctx, l, host));
     }
 
-    @Override void onShow() { renderHistory(); renderFavs(); renderRecent(); }
-    @Override void onDestroy() { alive = false; }
+    /** Плашка «Доступно обновление Витрины»: показывается, когда на GitHub вышел релиз новее установленного. */
+    private void refreshBanner(Context c) {
+        if (bannerBox == null) return;
+        bannerBox.removeAllViews();
+        final SelfUpdate.Release r = SelfUpdate.newer(c);
+        if (r == null) return;
+        LinearLayout bn = UI.row(c);
+        bn.setPadding(UI.dp(14), UI.dp(10), UI.dp(14), UI.dp(10));
+        UI.pressStroke(bn, T.accentSoft, T.accent, 14);
+        bn.addView(UI.icon(c, Icons.UPDATE, T.accent, 22));
+        TextView txt = UI.tv(c, "Доступно обновление Витрины " + r.tag, 14.5f, T.text, 1);
+        txt.setSingleLine(true);
+        txt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams tp = UI.lp(0, UI.WRAP, 10, 0, 10, 0);
+        tp.weight = 1f;
+        bn.addView(txt, tp);
+        bn.addView(UI.icon(c, Icons.CHEV_R, T.accent, 20));
+        bn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (bannerFlow == null) { bannerFlow = new UpdateFlow(ctx, host); bannerFlow.start(); }
+                bannerFlow.check();
+            }
+        });
+        bannerBox.addView(bn, UI.lp(UI.MATCH, UI.WRAP, 16, 0, 16, 10));
+    }
+
+    /** Фоновая проверка релиза GitHub для плашки — внутри SelfUpdate есть ограничение частоты запросов. */
+    private void checkBanner(Context c) {
+        SelfUpdate.checkForBanner(c, new SelfUpdate.OnRelease() {
+            @Override public void onRelease(SelfUpdate.Release r) { if (alive) refreshBanner(ctx); }
+        });
+    }
+
+    @Override void onShow() {
+        renderHistory(); renderFavs(); renderRecent();
+        refreshBanner(ctx);
+        checkBanner(ctx);
+    }
+    @Override void onDestroy() {
+        alive = false;
+        if (bannerFlow != null) bannerFlow.destroy();
+    }
 }

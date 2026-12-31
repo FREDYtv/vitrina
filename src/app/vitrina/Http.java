@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.cert.CertificateFactory;
 import java.util.Random;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -32,6 +33,78 @@ public class Http {
     static class HttpError extends IOException {
         final int code;
         HttpError(int code, String msg) { super(msg); this.code = code; }
+    }
+
+    // ---- соединения и совместимость с Android 4.x ----
+
+    private static volatile javax.net.ssl.SSLSocketFactory rustoreSsl;
+
+    /**
+     * Открывает соединение. На Android 4.x–6.x (до API 24) сетевая конфигурация не применяется, поэтому
+     * доверие к сертификату Минцифры для rustore.ru добавляем сами (на API 24+ это делает network_security_config).
+     */
+    static HttpURLConnection open(String url) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        if (android.os.Build.VERSION.SDK_INT < 24 && c instanceof javax.net.ssl.HttpsURLConnection) {
+            String host = new URL(url).getHost();
+            if (host != null && (host.equals("rustore.ru") || host.endsWith(".rustore.ru"))) {
+                ((javax.net.ssl.HttpsURLConnection) c).setSSLSocketFactory(rustoreFactory());
+            }
+        }
+        return c;
+    }
+
+    private static javax.net.ssl.SSLSocketFactory rustoreFactory() throws IOException {
+        if (rustoreSsl == null) {
+            try {
+                javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
+                ctx.init(null, new javax.net.ssl.TrustManager[]{new CombinedTrust()}, null);
+                rustoreSsl = ctx.getSocketFactory();
+            } catch (Exception e) { throw new IOException("Не удалось подготовить защищённое соединение"); }
+        }
+        return rustoreSsl;
+    }
+
+    /** Доверяет либо системным центрам, либо встроенному сертификату Минцифры (только для rustore.ru). */
+    private static final class CombinedTrust implements javax.net.ssl.X509TrustManager {
+        private final javax.net.ssl.X509TrustManager sys, extra;
+
+        CombinedTrust() throws Exception {
+            javax.net.ssl.TrustManagerFactory a = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+            a.init((java.security.KeyStore) null);
+            sys = pick(a);
+            java.security.KeyStore ks = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
+            ks.load(null, null);
+            CertificateFactory cf = CertificateFactory.getInstance("X.509");
+            try (InputStream in = App.inst.getResources().openRawResource(R.raw.russian_trusted_ca)) {
+                ks.setCertificateEntry("russian_trusted_ca", cf.generateCertificate(in));
+            }
+            javax.net.ssl.TrustManagerFactory b = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+            b.init(ks);
+            extra = pick(b);
+        }
+
+        private static javax.net.ssl.X509TrustManager pick(javax.net.ssl.TrustManagerFactory f) throws Exception {
+            for (javax.net.ssl.TrustManager tm : f.getTrustManagers()) if (tm instanceof javax.net.ssl.X509TrustManager) return (javax.net.ssl.X509TrustManager) tm;
+            throw new Exception("нет X509TrustManager");
+        }
+
+        @Override public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String authType) throws java.security.cert.CertificateException {
+            try { sys.checkClientTrusted(chain, authType); } catch (java.security.cert.CertificateException e) { extra.checkClientTrusted(chain, authType); }
+        }
+
+        @Override public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String authType) throws java.security.cert.CertificateException {
+            try { sys.checkServerTrusted(chain, authType); } catch (java.security.cert.CertificateException e) { extra.checkServerTrusted(chain, authType); }
+        }
+
+        @Override public java.security.cert.X509Certificate[] getAcceptedIssuers() { return sys.getAcceptedIssuers(); }
+    }
+
+    /** Длина ответа: HttpURLConnection.getContentLengthLong() появился только в Android 7.0. */
+    static long contentLength(HttpURLConnection c) {
+        String h = c.getHeaderField("Content-Length");
+        if (h != null) { try { return Long.parseLong(h.trim()); } catch (NumberFormatException ignored) { } }
+        return -1;
     }
 
     /** Для проверки и загрузки обновлений: тип самого устройства, а не каталога, открытого для просмотра. */
@@ -64,7 +137,7 @@ public class Http {
         String sig = forceRefresh ? null : Prefs.sp.getString("sig", null);
         if (sig != null) return sig;
         try {
-            HttpURLConnection c = (HttpURLConnection) new URL(NONCE_URL).openConnection();
+            HttpURLConnection c = open(NONCE_URL);
             try {
                 c.setRequestMethod("POST");
                 c.setConnectTimeout(12000);
@@ -121,7 +194,7 @@ public class Http {
     }
 
     private static String request(String method, String url, String body, String ver, String sig) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection c = open(url);
         try {
             c.setRequestMethod(method);
             c.setConnectTimeout(12000);

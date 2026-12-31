@@ -37,11 +37,12 @@ public class InstallReceiver extends BroadcastReceiver {
                 break;
             }
             case PackageInstaller.STATUS_SUCCESS:
+                Prefs.setConflict(pkg, false);
                 Installer.onInstalled(c, pkg, label);
                 break;
             case PackageInstaller.STATUS_FAILURE_ABORTED: {
                 // Пользователь закрыл диалог: файлы оставляем, чтобы повторить без новой загрузки.
-                c.getSystemService(NotificationManager.class).cancel(pkg.hashCode());
+                Installer.nm(c).cancel(pkg.hashCode());
                 Installs.clearSession(pkg);
                 List<File> files = Installer.listFiles(c, pkg);
                 if (files.isEmpty()) {
@@ -57,6 +58,8 @@ public class InstallReceiver extends BroadcastReceiver {
                 Installs.set(pkg, new Installs.St(Installs.FAILED,
                         explain(status, m)));
                 Installs.clearSession(pkg);
+                // Конфликт подписи: запоминаем, чтобы не предлагать обновление поверх чужой сборки (список «Требует переустановки»)
+                if (status == PackageInstaller.STATUS_FAILURE_CONFLICT) Prefs.setConflict(pkg, true);
                 // Файл негодный — удаляем. В остальных случаях (не хватило места, конфликт версий, запрет) он остаётся:
                 // после освобождения места или удаления старой версии повтор не потребует новой загрузки
                 if (status == PackageInstaller.STATUS_FAILURE_INVALID || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) {

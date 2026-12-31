@@ -18,10 +18,15 @@ import java.io.File;
 
 public class SettingsScreen extends Screen {
     private LinearLayout box;
+    private ScrollView sv;
     private UpdateFlow upd;
+    /** Раскрыт ли блок «Дополнительно» в разделе загрузки. Состояние живёт, пока открыт экран. */
+    private boolean showAdvanced;
+    /** Позиция прокрутки, которую надо вернуть после пересоздания экрана (смена темы, акцента, режима и т. п.). */
+    private static int pendingScroll = -1;
 
     @Override View build(Context c) {
-        ScrollView sv = new ScrollView(c);
+        sv = new ScrollView(c);
         sv.setVerticalScrollBarEnabled(false);
         box = UI.col(c);
         box.setPadding(0, UI.dp(8), 0, UI.dp(32));
@@ -33,7 +38,10 @@ public class SettingsScreen extends Screen {
     }
 
     @Override void onShow() { if (box != null) render(); }
-    @Override void onDestroy() { if (upd != null) upd.destroy(); }
+    @Override void onDestroy() {
+        if (sv != null) pendingScroll = sv.getScrollY();   // после recreate() вернёмся на то же место
+        if (upd != null) upd.destroy();
+    }
 
     private File packagesDir() { return new File(ctx.getCacheDir(), "packages"); }
 
@@ -44,19 +52,26 @@ public class SettingsScreen extends Screen {
                 }).setNegativeButton("Отмена", null).show();
     }
 
+    // значения из старой или отредактированной копии настроек не должны ронять индексацию массивов
+    private static int themeIdx() { int t = Prefs.theme(); return t < 0 || t > 2 ? 0 : t; }
+    private static int accentIdx() { int a = Prefs.accent(); return a < 0 || a >= T.ACCENT_NAMES.length ? 0 : a; }
+
     private void render() {
         final Context c = ctx;
+        // Не сбрасывать прокрутку вверх: после разворота «Дополнительно» и любых изменений остаёмся на том же месте
+        final int keepY = pendingScroll >= 0 ? pendingScroll : (sv != null ? sv.getScrollY() : 0);
+        pendingScroll = -1;
         box.removeAllViews();
-        box.addView(UI.tv(c, "Настройки", 30, T.text, 2), UI.lp(UI.WRAP, UI.WRAP, 20, 12, 20, 0));
+        box.addView(UI.tv(c, "Настройки", 30, T.text, 2), UI.lp(UI.WRAP, UI.WRAP, 20, 12, 20, 20));
 
         // ---------- Внешний вид ----------
         box.addView(Cards.group(c, "Внешний вид"));
         LinearLayout look = Cards.card(c);
         final String[] themes = {"Как в системе", "Светлая", "Тёмная"};
-        Cards.row(c, look, Icons.CONTRAST, "Тема", null, Cards.value(c, themes[Prefs.theme()]), new Runnable() {
+        Cards.row(c, look, Icons.CONTRAST, "Тема", null, Cards.value(c, themes[themeIdx()]), new Runnable() {
             @Override public void run() {
                 new AlertDialog.Builder(ctx).setTitle("Тема")
-                        .setSingleChoiceItems(themes, Prefs.theme(), new DialogInterface.OnClickListener() {
+                        .setSingleChoiceItems(themes, themeIdx(), new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface d, int which) {
                                 d.dismiss();
                                 if (which != Prefs.theme()) { Prefs.setTheme(which); host.restartTheme(); }
@@ -64,17 +79,22 @@ public class SettingsScreen extends Screen {
                         }).show();
             }
         });
-        final String[] starts = {"Как в прошлый раз", "Главная", "Обновления", "Настройки"};
-        Cards.row(c, look, Icons.HOME, "Вкладка при запуске", null, Cards.value(c, starts[Prefs.startTab() + 1]), new Runnable() {
-            @Override public void run() {
-                new AlertDialog.Builder(ctx).setTitle("Вкладка при запуске")
-                        .setSingleChoiceItems(starts, Prefs.startTab() + 1, new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setStartTab(which - 1); render(); }
-                        }).show();
-            }
-        });
+        final String[] styleNames = T.STYLE_NAMES;
+        Cards.row(c, look, Icons.SETTINGS, "Стиль", "Оформление: современное или ретро в духе Android 4",
+                Cards.value(c, styleNames[Prefs.style() == 1 ? 1 : 0]), new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(ctx).setTitle("Стиль")
+                                .setSingleChoiceItems(styleNames, Prefs.style() == 1 ? 1 : 0, new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int which) {
+                                        d.dismiss();
+                                        if (which != Prefs.style()) { Prefs.setStyle(which); host.restartTheme(); }
+                                    }
+                                }).show();
+                    }
+                });
+        if (!T.retro) addAccent(look);   // в ретро-стиле цвет фиксированный — фирменный синий Android 4
         final String[] uiModes = {"Смартфон", "Телевизор"};
-        Cards.row(c, look, Icons.HOME, "Режим интерфейса", "Смартфон — сенсорное управление. Телевизор — пульт, меню слева, крупные элементы",
+        Cards.row(c, look, Icons.HOME, "Режим интерфейса", "Пульт и крупные элементы для ТВ",
                 Cards.value(c, uiModes[Prefs.isTv() ? 1 : 0]), new Runnable() {
                     @Override public void run() {
                         new AlertDialog.Builder(ctx).setTitle("Режим интерфейса")
@@ -86,27 +106,78 @@ public class SettingsScreen extends Screen {
                                 }).show();
                     }
                 });
-        Cards.row(c, look, Icons.UPDATE, "Подборка дня", "Темы и приложения на главной меняются каждый день и по кнопке обновления",
-                Cards.toggle(c, Prefs.homeDaily(), new CompoundButton.OnCheckedChangeListener() {
+        if (!T.retro) Cards.row(c, look, Icons.MOON, "Чёрная тема (AMOLED)", "Чистый чёрный фон на OLED-экранах",
+                Cards.toggle(c, Prefs.amoled(), new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) {
-                        if (on != Prefs.homeDaily()) { Prefs.setHomeDaily(on); host.catalogChanged(); }
+                        if (on != Prefs.amoled()) { Prefs.setAmoled(on); host.restartTheme(); }
                     }
                 }), null);
-        Cards.row(c, look, Icons.HOME, "Полная главная страница", "Выключите, чтобы оставить только поиск: без категорий и полок",
+        final String[] starts = {"Как в прошлый раз", "Главная", "Обновления", "Настройки"};
+        Cards.row(c, look, Icons.HOME, "Вкладка при запуске", null,
+                Cards.value(c, starts[Prefs.startTab() + 1]), new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(ctx).setTitle("Вкладка при запуске")
+                                .setSingleChoiceItems(starts, Prefs.startTab() + 1, new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setStartTab(which - 1); render(); }
+                                }).show();
+                    }
+                });
+        Cards.row(c, look, Icons.HOME, "Полная главная страница", "Категории и полки. Выключите, чтобы оставить только поиск",
                 Cards.toggle(c, Prefs.homeFull(), new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) {
                         if (on != Prefs.homeFull()) { Prefs.setHomeFull(on); host.restartTheme(); }
                     }
                 }), null);
-        Cards.row(c, look, Icons.SEARCH, "Поле поиска внизу", "Строка ввода у нижнего края экрана, под большим пальцем. При открытии курсор сразу встаёт в поле",
+        Cards.row(c, look, Icons.SEARCH, "Поле поиска внизу", "Строка ввода у нижнего края экрана, под большим пальцем",
                 Cards.toggle(c, Prefs.searchBottom(), new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) {
                         if (on != Prefs.searchBottom()) { Prefs.setSearchBottom(on); host.restartTheme(); }
                     }
                 }), null);
+        box.addView(look);
+
+        // ---------- Быстрый режим (для всей Витрины, не только загрузки) ----------
+        box.addView(Cards.group(c, "Быстрый режим"));
+        LinearLayout perf = Cards.card(c);
+        Cards.row(c, perf, Icons.UPDATE, "Быстрый режим",
+                "Меньше анимаций, фоновых запросов и карточек в полках — для старых устройств и ТВ-приставок",
+                Cards.toggle(c, Prefs.fast(), new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                        if (on == Prefs.fast()) return;
+                        Prefs.setFast(on);
+                        App.applyFastMode();      // размер пула потоков меняется сразу, без перезапуска
+                        host.toast(on ? "Быстрый режим включён" : "Быстрый режим выключен");
+                    }
+                }), null);
+        if (android.os.Build.VERSION.SDK_INT < 21) {
+            Cards.row(c, perf, Icons.UPDATE, "Оптимизировать Витрину",
+                    "Быстрый режим, ретро-стиль, один поток загрузки и очистка кеша картинок одним нажатием",
+                    Cards.chevron(c), new Runnable() {
+                        @Override public void run() {
+                            Prefs.setFast(true);
+                            App.applyFastMode();
+                            Prefs.setStyle(1);
+                            Prefs.setDlThreads(1);
+                            Img.clearCache();
+                            host.toast("Готово: включены быстрый режим и ретро-стиль");
+                            host.restartTheme();
+                        }
+                    });
+        }
+        box.addView(perf);
+
+        // ---------- Главная страница ----------
         if (Prefs.homeFull()) {
-            Cards.row(c, look, Icons.LIST, "Полки на главной", "Нейросети, покупки, образование и другие подборки",
-                    Cards.value(c, Integer.bitCount(Prefs.shelfMask()) + " из " + HomeScreen.SHELVES.length), new Runnable() {
+            box.addView(Cards.group(c, "Главная страница"));
+            LinearLayout hm = Cards.card(c);
+            Cards.row(c, hm, Icons.UPDATE, "Подборка дня", "Темы и приложения меняются каждый день и по кнопке обновления",
+                    Cards.toggle(c, Prefs.homeDaily(), new CompoundButton.OnCheckedChangeListener() {
+                        @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                            if (on != Prefs.homeDaily()) { Prefs.setHomeDaily(on); host.catalogChanged(); }
+                        }
+                    }), null);
+            Cards.row(c, hm, Icons.LIST, "Полки на главной", "Какие подборки показывать",
+                    Cards.value(c, Integer.bitCount(Prefs.shelfMask() & ((1 << HomeScreen.SHELVES.length) - 1)) + " из " + HomeScreen.SHELVES.length), new Runnable() {
                         @Override public void run() {
                             final String[] names = new String[HomeScreen.SHELVES.length];
                             final boolean[] on = new boolean[names.length];
@@ -125,76 +196,44 @@ public class SettingsScreen extends Screen {
                                     }).setNegativeButton("Отмена", null).show();
                         }
                     });
+            Cards.row(c, hm, Icons.LIST, "Полки в две строки", "Больше приложений на экране без прокрутки",
+                    Cards.toggle(c, Prefs.twoRows(), new CompoundButton.OnCheckedChangeListener() {
+                        @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                            if (on != Prefs.twoRows()) { Prefs.setTwoRows(on); host.restartTheme(); }
+                        }
+                    }), null);
+            Cards.row(c, hm, Icons.HISTORY, "Недавно смотрели", "Полка последних открытых приложений",
+                    Cards.toggle(c, Prefs.showRecent(), new CompoundButton.OnCheckedChangeListener() {
+                        @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setShowRecent(on); }
+                    }), null);
+            Cards.row(c, hm, Icons.BOOKMARK, "Избранное на главной", "Полка сохранённых приложений",
+                    Cards.toggle(c, Prefs.showFavs(), new CompoundButton.OnCheckedChangeListener() {
+                        @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setShowFavs(on); }
+                    }), null);
+            box.addView(hm);
         }
-        addAccent(look);
-        Cards.row(c, look, Icons.MOON, "Чёрная тема (AMOLED)", "Чистый чёрный фон в тёмной теме — экономит заряд на OLED-экранах",
-                Cards.toggle(c, Prefs.amoled(), new CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(CompoundButton b, boolean on) {
-                        if (on != Prefs.amoled()) { Prefs.setAmoled(on); host.restartTheme(); }
-                    }
-                }), null);
-        box.addView(look);
-
-        // ---------- Главная ----------
-        box.addView(Cards.group(c, "Главная"));
-        LinearLayout hm = Cards.card(c);
-        Cards.row(c, hm, Icons.HISTORY, "Недавно смотрели", "Полка с последними открытыми приложениями. Если выключить, список не ведётся",
-                Cards.toggle(c, Prefs.showRecent(), new CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setShowRecent(on); }
-                }), null);
-        Cards.row(c, hm, Icons.BOOKMARK, "Избранное на главной", "Полка с сохранёнными приложениями",
-                Cards.toggle(c, Prefs.showFavs(), new CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setShowFavs(on); }
-                }), null);
-        Cards.row(c, hm, Icons.LIST, "Полки в две строки", "Вдвое больше приложений на экране без прокрутки",
-                Cards.toggle(c, Prefs.twoRows(), new CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(CompoundButton b, boolean on) {
-                        if (on != Prefs.twoRows()) { Prefs.setTwoRows(on); host.restartTheme(); }
-                    }
-                }), null);
-        box.addView(hm);
 
         // ---------- Загрузка и установка ----------
         box.addView(Cards.group(c, "Загрузка и установка"));
         LinearLayout dl = Cards.card(c);
-        Cards.row(c, dl, Icons.UPDATE, "Устанавливать после загрузки", "Системное окно подтверждения откроется само. Если выключить — появится кнопка «Установить»",
+        Cards.row(c, dl, Icons.UPDATE, "Устанавливать после загрузки", "Системное окно подтверждения откроется само",
                 Cards.toggle(c, Prefs.autoInstall(), new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setAutoInstall(on); }
                 }), null);
-        Cards.row(c, dl, Icons.WIFI, "Только по Wi‑Fi", "Не качать приложения через мобильный интернет и платные сети",
+        Cards.row(c, dl, Icons.WIFI, "Только по Wi‑Fi", "Не скачивать через мобильный интернет",
                 Cards.toggle(c, Prefs.wifiOnly(), new CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setWifiOnly(on); UpdateJob.schedule(ctx, true); }
+                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setWifiOnly(on); scheduleJob(); }
                 }), null);
-        final String[] parLabels = {"1 приложение", "2 приложения", "3 приложения"};
-        Cards.row(c, dl, Icons.UPDATE, "Одновременные загрузки", "Сколько приложений скачивается сразу, например при «Обновить все». Изменение действует со следующей загрузки",
-                Cards.value(c, parLabels[Prefs.dlParallel() - 1]), new Runnable() {
-                    @Override public void run() {
-                        new AlertDialog.Builder(ctx).setTitle("Одновременные загрузки")
-                                .setSingleChoiceItems(parLabels, Prefs.dlParallel() - 1, new DialogInterface.OnClickListener() {
-                                    @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setDlParallel(which + 1); render(); }
-                                }).show();
-                    }
-                });
-        final String[] thrLabels = {"1 поток", "2 потока", "4 потока", "8 потоков"};
-        final int[] thrVals = {1, 2, 4, 8};
-        int thrIdx = 2;
-        for (int i = 0; i < thrVals.length; i++) if (thrVals[i] == Prefs.dlThreads()) thrIdx = i;
-        final int thrSel = thrIdx;
-        Cards.row(c, dl, Icons.WIFI, "Потоки загрузки", "Сколько соединений использовать при скачивании файла. Больше потоков — быстрее, но сервер может ограничить. Если загрузка обрывается, уменьшите",
-                Cards.value(c, thrLabels[thrIdx]), new Runnable() {
-                    @Override public void run() {
-                        new AlertDialog.Builder(ctx).setTitle("Потоки загрузки")
-                                .setSingleChoiceItems(thrLabels, thrSel, new DialogInterface.OnClickListener() {
-                                    @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setDlThreads(thrVals[which]); render(); }
-                                }).show();
-                    }
+        Cards.row(c, dl, Icons.LIST, "Файлы загрузок", "Скачанные и сохранённые APK",
+                Cards.value(c, filesValue()), new Runnable() {
+                    @Override public void run() { host.push(new DownloadsScreen()); }
                 });
         final String[] keepLabels = {"Не хранить", "3 часа", "Сутки", "3 суток", "Неделя"};
         final int[] keepHours = {0, 3, 24, 72, 168};
         int keepIdx = 2;
         for (int i = 0; i < keepHours.length; i++) if (keepHours[i] == Prefs.apkKeepHours()) keepIdx = i;
         final int keepSel = keepIdx;
-        Cards.row(c, dl, Icons.LIST, "Хранить скачанные APK", "Если нужная версия уже есть в кеше, повторно она не скачивается",
+        Cards.row(c, dl, Icons.LIST, "Хранить скачанные APK", "Уже скачанное не загружается повторно",
                 Cards.value(c, keepLabels[keepIdx]), new Runnable() {
                     @Override public void run() {
                         new AlertDialog.Builder(ctx).setTitle("Хранить скачанные APK")
@@ -208,86 +247,108 @@ public class SettingsScreen extends Screen {
                                 }).show();
                     }
                 });
-        long apkCacheBytes = ApkCache.size(ctx);
-        if (apkCacheBytes > 0) {
-            Cards.row(c, dl, Icons.TRASH, "Очистить кеш APK", "Сейчас в кеше: " + Util.size(apkCacheBytes), null, new Runnable() {
-                @Override public void run() { ApkCache.clear(ctx); host.toast("Кеш APK очищен"); render(); }
-            });
-        }
-        final String[] pkgLabels = {"Универсальный APK", "По архитектуре (splits)"};
-        Cards.row(c, dl, Icons.LIST, "Тип пакета", "Универсальный больше по размеру, но ставится на любые устройства и сохраняется одним .apk. «По архитектуре» экономит трафик, но у части приложений не устанавливается",
-                Cards.value(c, pkgLabels[Prefs.pkgMode()]), new Runnable() {
-                    @Override public void run() {
-                        new AlertDialog.Builder(ctx).setTitle("Тип пакета")
-                                .setSingleChoiceItems(pkgLabels, Prefs.pkgMode(), new DialogInterface.OnClickListener() {
-                                    @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setPkgMode(which); render(); }
-                                }).show();
-                    }
-                });
-        final String[] splitLabels = {"Одним файлом .apks", "Отдельными .apk"};   // по умолчанию — отдельными .apk
-        Cards.row(c, dl, Icons.LIST, "Сохранение в «Загрузки»", "Приложение из одного APK всегда сохраняется как .apk. Если частей несколько (splits), выберите формат",
-                Cards.value(c, splitLabels[Prefs.splitSave() == 1 ? 1 : 0]), new Runnable() {
-                    @Override public void run() {
-                        new AlertDialog.Builder(ctx).setTitle("Приложение из нескольких APK")
-                                .setSingleChoiceItems(splitLabels, Prefs.splitSave() == 1 ? 1 : 0, new DialogInterface.OnClickListener() {
-                                    @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setSplitSave(which); render(); }
-                                }).show();
-                    }
-                });
-        final String[] modes = {"Сессия (рекомендуется)", "Системный установщик (Intent)", "Root: без подтверждений"};
-        final String[] modeShort = {"Session", "Intent", "Root"};
-        Cards.row(c, dl, Icons.UPDATE, "Установщик", "Session — обычный режим, Intent — если сессия не работает. Root ставит и обновляет без окна подтверждения (нужен root-доступ)",
-                Cards.value(c, modeShort[Prefs.installerMode()]), new Runnable() {
-                    @Override public void run() {
-                        new AlertDialog.Builder(ctx).setTitle("Установщик")
-                                .setSingleChoiceItems(modes, Prefs.installerMode(), new DialogInterface.OnClickListener() {
-                                    @Override public void onClick(DialogInterface d, int which) {
-                                        d.dismiss();
-                                        if (which == 2) { askRoot(); return; }
-                                        Prefs.setInstallerMode(which);
-                                        render();
-                                    }
-                                }).show();
-                    }
-                });
-        Cards.row(c, dl, Icons.SHIELD, "Установка из этого источника", null,
-                Cards.value(c, MainActivity.canInstall(c) ? "Разрешена" : "Не разрешена"), new Runnable() {
-                    @Override public void run() {
-                        ctx.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.getPackageName())));
-                    }
-                });
-        Cards.row(c, dl, Icons.BELL, "Уведомления", "Прогресс загрузки и запрос подтверждения установки", Cards.chevron(c), new Runnable() {
+        // Редко нужные настройки — под сворачиваемым пунктом, чтобы не перегружать экран
+        final Runnable toggleAdvanced = new Runnable() {
             @Override public void run() {
-                ctx.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName()));
+                showAdvanced = !showAdvanced;
+                render();
             }
-        });
-        Cards.row(c, dl, Icons.LIST, "Файлы загрузок", "Скачанные и сохранённые APK: установить, отправить или удалить",
-                Cards.value(c, filesValue()), new Runnable() {
-                    @Override public void run() { host.push(new DownloadsScreen()); }
-                });
+        };
+        Cards.row(c, dl, Icons.SETTINGS, "Дополнительно",
+                showAdvanced ? "Развёрнуто — нажмите, чтобы свернуть" : "Тип пакета, установщик, потоки, одновременные загрузки",
+                UI.icon(c, Icons.CHEV_D, showAdvanced ? T.accent : T.text2, 20), toggleAdvanced);
+        if (showAdvanced) {
+            final String[] parLabels = {"1 приложение", "2 приложения", "3 приложения"};
+            Cards.row(c, dl, Icons.UPDATE, "Одновременные загрузки", "Сколько приложений скачивается сразу",
+                    Cards.value(c, parLabels[Prefs.dlParallel() - 1]), new Runnable() {
+                        @Override public void run() {
+                            new AlertDialog.Builder(ctx).setTitle("Одновременные загрузки")
+                                    .setSingleChoiceItems(parLabels, Prefs.dlParallel() - 1, new DialogInterface.OnClickListener() {
+                                        @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setDlParallel(which + 1); render(); }
+                                    }).show();
+                        }
+                    });
+            final String[] thrLabels = {"1 поток", "2 потока", "4 потока", "8 потоков"};
+            final int[] thrVals = {1, 2, 4, 8};
+            int thrIdx = 2;
+            for (int i = 0; i < thrVals.length; i++) if (thrVals[i] == Prefs.dlThreads()) thrIdx = i;
+            final int thrSel = thrIdx;
+            Cards.row(c, dl, Icons.WIFI, "Потоки загрузки", "Соединений на один файл: больше — быстрее",
+                    Cards.value(c, thrLabels[thrIdx]), new Runnable() {
+                        @Override public void run() {
+                            new AlertDialog.Builder(ctx).setTitle("Потоки загрузки")
+                                    .setSingleChoiceItems(thrLabels, thrSel, new DialogInterface.OnClickListener() {
+                                        @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setDlThreads(thrVals[which]); render(); }
+                                    }).show();
+                        }
+                    });
+            final String[] pkgLabels = {"Универсальный APK", "По архитектуре (splits)"};
+            Cards.row(c, dl, Icons.LIST, "Тип пакета", "Универсальный APK или части под устройство",
+                    Cards.value(c, pkgLabels[Prefs.pkgMode()]), new Runnable() {
+                        @Override public void run() {
+                            if (android.os.Build.VERSION.SDK_INT < 21) { host.toast("Наборы APK (splits) поддерживаются с Android 5.0"); return; }
+                            new AlertDialog.Builder(ctx).setTitle("Тип пакета")
+                                    .setSingleChoiceItems(pkgLabels, Prefs.pkgMode(), new DialogInterface.OnClickListener() {
+                                        @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setPkgMode(which); render(); }
+                                    }).show();
+                        }
+                    });
+            final String[] splitLabels = {"Одним файлом .apks", "Отдельными .apk"};   // по умолчанию — отдельными .apk
+            Cards.row(c, dl, Icons.LIST, "Сохранение в «Загрузки»", "Формат для приложений из нескольких APK",
+                    Cards.value(c, splitLabels[Prefs.splitSave() == 1 ? 1 : 0]), new Runnable() {
+                        @Override public void run() {
+                            new AlertDialog.Builder(ctx).setTitle("Приложение из нескольких APK")
+                                    .setSingleChoiceItems(splitLabels, Prefs.splitSave() == 1 ? 1 : 0, new DialogInterface.OnClickListener() {
+                                        @Override public void onClick(DialogInterface d, int which) { d.dismiss(); Prefs.setSplitSave(which); render(); }
+                                    }).show();
+                        }
+                    });
+            final String[] modes = {"Сессия (рекомендуется)", "Системный установщик (Intent)", "Root: без подтверждений"};
+            final String[] modeShort = {"Session", "Intent", "Root"};
+            Cards.row(c, dl, Icons.UPDATE, "Установщик", "Session — обычный режим, Intent — если сессия не работает, Root — без окна подтверждения",
+                    Cards.value(c, modeShort[Prefs.installerMode()]), new Runnable() {
+                        @Override public void run() {
+                            new AlertDialog.Builder(ctx).setTitle("Установщик")
+                                    .setSingleChoiceItems(modes, Prefs.installerMode(), new DialogInterface.OnClickListener() {
+                                        @Override public void onClick(DialogInterface d, int which) {
+                                            d.dismiss();
+                                            if (which == 2) { askRoot(); return; }
+                                            Prefs.setInstallerMode(which);
+                                            render();
+                                        }
+                                    }).show();
+                        }
+                    });
+            Cards.row(c, dl, Icons.CHEV_D, "Свернуть дополнительные настройки", null, null, toggleAdvanced);
+        }
         box.addView(dl);
 
         // ---------- Каталог и обновления ----------
         box.addView(Cards.group(c, "Каталог и обновления"));
         LinearLayout cat = Cards.card(c);
-        Cards.row(c, cat, Icons.TV, "Каталог", "Какие приложения отдаёт RuStore: для телефона или для телевизора", Cards.value(c, Prefs.tv() ? "Для ТВ" : "Для телефона"), new Runnable() {
-            @Override public void run() {
-                new AlertDialog.Builder(ctx).setTitle("Каталог")
-                        .setSingleChoiceItems(new String[]{"Приложения для телефона", "Приложения для ТВ"}, Prefs.tv() ? 1 : 0,
-                                new DialogInterface.OnClickListener() {
-                                    @Override public void onClick(DialogInterface d, int which) {
-                                        d.dismiss();
-                                        if ((which == 1) != Prefs.tv()) { Prefs.setTv(which == 1); host.catalogChanged(); render(); }
-                                    }
-                                }).show();
-            }
-        });
+        Cards.row(c, cat, Icons.TV, "Каталог", "Что отдаёт RuStore: приложения для телефона или для ТВ",
+                Cards.value(c, Prefs.tv() ? "Для ТВ" : "Для телефона"), new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(ctx).setTitle("Каталог")
+                                .setSingleChoiceItems(new String[]{"Приложения для телефона", "Приложения для ТВ"}, Prefs.tv() ? 1 : 0,
+                                        new DialogInterface.OnClickListener() {
+                                            @Override public void onClick(DialogInterface d, int which) {
+                                                d.dismiss();
+                                                if ((which == 1) != Prefs.tv()) { Prefs.setTv(which == 1); host.catalogChanged(); render(); }
+                                            }
+                                        }).show();
+                    }
+                });
+        Cards.row(c, cat, Icons.REFRESH, "Проверять обновления автоматически", "При запуске и при открытии вкладки «Обновления»",
+                Cards.toggle(c, Prefs.checkOnStart(), new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setCheckOnStart(on); }
+                }), null);
         final String[] bgLabels = {"Выкл", "Каждые 6 ч", "Каждые 12 ч", "Раз в сутки", "Раз в неделю"};
         final int[] bgHours = {0, 6, 12, 24, 168};
         int bgIdx = 2;
         for (int i = 0; i < bgHours.length; i++) if (bgHours[i] == Prefs.bgHours()) bgIdx = i;
         final int bgSel = bgIdx;
-        Cards.row(c, cat, Icons.BELL, "Фоновая проверка", "Уведомление, когда выходят новые версии. Система сама выбирает время запуска, поэтому возможны задержки",
+        Cards.row(c, cat, Icons.BELL, "Фоновая проверка", "Уведомление, когда выходят новые версии",
                 Cards.value(c, bgLabels[bgIdx]), new Runnable() {
                     @Override public void run() {
                         new AlertDialog.Builder(ctx).setTitle("Фоновая проверка")
@@ -295,20 +356,16 @@ public class SettingsScreen extends Screen {
                                     @Override public void onClick(DialogInterface d, int which) {
                                         d.dismiss();
                                         Prefs.setBgHours(bgHours[which]);
-                                        UpdateJob.schedule(ctx, true);
+                                        scheduleJob();
                                         render();
                                     }
                                 }).show();
                     }
                 });
-        Cards.row(c, cat, Icons.REFRESH, "Проверять обновления автоматически", "При запуске и при открытии вкладки «Обновления». Выключено: только по кнопке на вкладке, результат запоминается",
-                Cards.toggle(c, Prefs.checkOnStart(), new CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.setCheckOnStart(on); }
-                }), null);
         final String[] srcNames = {"RuStore / OpenStore / Витрина", "Установлено вручную (пакетный установщик)", "Неизвестно (ADB, Google Play, другое)"};
         int mask = Prefs.updSources();
         int n = Integer.bitCount(mask);
-        Cards.row(c, cat, Icons.SEARCH, "Отслеживаемые источники", "Обновления проверяются для приложений из выбранных источников. "
+        Cards.row(c, cat, Icons.SEARCH, "Отслеживаемые источники", "Откуда установлены проверяемые приложения. "
                 + "Обновление поверх чужих сборок возможно лишь при той же подписи",
                 Cards.value(c, mask == 1 ? "Магазины" : mask == 3 ? "Магазины и вручную" : mask == 7 ? "Все" : n + " из 3"), new Runnable() {
                     @Override public void run() {
@@ -320,42 +377,23 @@ public class SettingsScreen extends Screen {
                                 .setPositiveButton("Сохранить", new DialogInterface.OnClickListener() {
                                     @Override public void onClick(DialogInterface d, int w) {
                                         Prefs.setUpdSources((on[0] ? 1 : 0) | (on[1] ? 2 : 0) | (on[2] ? 4 : 0));
-                                        Updates.lastScan = 0;
+                                        Updates.lastScan = 0;                    // следующий просмотр «Обновлений» сверит заново
+                                        if (Prefs.checkOnStart()) Updates.scanIfStale(ctx);
+                                        else host.toast("Список обновлений обновится при следующей проверке");
                                         render();
                                     }
                                 }).setNegativeButton("Отмена", null).show();
                     }
                 });
         int nb = Prefs.blacklist().size();
-        Cards.row(c, cat, Icons.CLOSE, "Исключения из проверки", "Чёрный список: приложения, для которых обновления не ищутся и не показываются",
+        Cards.row(c, cat, Icons.CLOSE, "Исключения из проверки", "Приложения, для которых обновления не ищутся",
                 Cards.value(c, nb == 0 ? "Пусто" : String.valueOf(nb)), new Runnable() {
                     @Override public void run() { host.push(new BlacklistScreen()); }
                 });
         box.addView(cat);
 
-        // ---------- Ссылки ----------
-        box.addView(Cards.group(c, "Ссылки"));
-        LinearLayout lk = Cards.card(c);
-        String st = Links.status(c);
-        Cards.row(c, lk, Icons.SHARE, "Открывать ссылки RuStore в Витрине",
-                Build.VERSION.SDK_INT >= 31
-                        ? "Откроются настройки «Открывать по умолчанию»: нажмите «Добавить ссылку» и отметьте rustore.ru, www.rustore.ru и apps.rustore.ru"
-                        : "При открытии ссылки rustore.ru выберите Витрину и нажмите «Всегда». Сбросить выбор можно в настройках приложения",
-                Cards.value(c, st.isEmpty() ? "Настроить" : st), new Runnable() {
-                    @Override public void run() {
-                        Uri pkg = Uri.parse("package:" + ctx.getPackageName());
-                        try {
-                            ctx.startActivity(new Intent(Build.VERSION.SDK_INT >= 31 ? Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS
-                                    : Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg));
-                        } catch (Throwable t) {
-                            ctx.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg));
-                        }
-                    }
-                });
-        box.addView(lk);
-
-        // ---------- Поиск и данные ----------
-        box.addView(Cards.group(c, "Поиск и данные"));
+        // ---------- Поиск и память ----------
+        box.addView(Cards.group(c, "Поиск и память"));
         LinearLayout data = Cards.card(c);
         Cards.row(c, data, Icons.HISTORY, "Сохранять историю поиска", "Запросы хранятся только на этом устройстве",
                 Cards.toggle(c, Prefs.saveHistory(), new CompoundButton.OnCheckedChangeListener() {
@@ -365,7 +403,7 @@ public class SettingsScreen extends Screen {
             @Override public void run() { Prefs.clearHistory(); host.toast("История очищена"); render(); }
         });
         final String[] saverLabels = {"Никогда", "В платных сетях", "Всегда"};
-        Cards.row(c, data, Icons.WIFI, "Экономия трафика", "Не загружать превью скриншотов: вместо них серые прямоугольники. Нажатие откроет скриншот на весь экран и загрузит его",
+        Cards.row(c, data, Icons.WIFI, "Экономия трафика", "Не загружать превью скриншотов — вместо них серые прямоугольники",
                 Cards.value(c, saverLabels[Prefs.dataSaver()]), new Runnable() {
                     @Override public void run() {
                         new AlertDialog.Builder(ctx).setTitle("Экономия трафика")
@@ -375,7 +413,7 @@ public class SettingsScreen extends Screen {
                     }
                 });
         final int[] mbs = {25, 50, 100, 250, 500};
-        Cards.row(c, data, Icons.LIST, "Лимит кеша изображений", "Когда кеш превышает лимит, самые давние картинки удаляются сами",
+        Cards.row(c, data, Icons.LIST, "Лимит кеша изображений", "Самые давние картинки удаляются сами",
                 Cards.value(c, Prefs.imgCacheMb() + " МБ"), new Runnable() {
                     @Override public void run() {
                         String[] names = new String[mbs.length];
@@ -395,23 +433,38 @@ public class SettingsScreen extends Screen {
         Cards.row(c, data, Icons.TRASH, "Кеш изображений", "Иконки и скриншоты", Cards.value(c, Util.size(Img.cacheSize())), new Runnable() {
             @Override public void run() { Img.clearCache(); host.toast("Кеш очищен"); render(); }
         });
-        Cards.row(c, data, Icons.REFRESH, "Сбросить сетевую сессию",
-                "Новый идентификатор устройства и подпись запросов. Помогает, если RuStore отклоняет запросы", Cards.chevron(c), new Runnable() {
+        long apkCacheBytes = ApkCache.size(ctx);
+        if (apkCacheBytes > 0) {
+            Cards.row(c, data, Icons.TRASH, "Очистить кеш APK", "Сейчас в кеше: " + Util.size(apkCacheBytes), null, new Runnable() {
+                @Override public void run() { ApkCache.clear(ctx); host.toast("Кеш APK очищен"); render(); }
+            });
+        }
+        box.addView(data);
+
+        // ---------- Безопасность ----------
+        box.addView(Cards.group(c, "Безопасность"));
+        LinearLayout sec = Cards.card(c);
+        Cards.row(c, sec, Icons.SHIELD, "Безопасность Витрины", "Откуда берутся приложения, как проверяются файлы, почему антивирус может ругаться",
+                Cards.chevron(c), new Runnable() {
+                    @Override public void run() { host.push(new SecurityScreen()); }
+                });
+        Cards.row(c, sec, Icons.SHIELD, "Установка из этого источника", "Системное разрешение для установки APK",
+                Cards.value(c, MainActivity.canInstall(c) ? "Разрешена" : "Не разрешена"), new Runnable() {
                     @Override public void run() {
-                        confirm("Сбросить сетевую сессию?", "Приложение получит новый идентификатор и подпись при следующем запросе.", "Сбросить", new Runnable() {
-                            @Override public void run() {
-                                Prefs.sp.edit().remove("sig").remove("device_id").apply();
-                                host.toast("Сессия сброшена");
-                            }
-                        });
+                        ctx.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.getPackageName())));
                     }
                 });
-        box.addView(data);
+        Cards.row(c, sec, Icons.BELL, "Уведомления", "Прогресс загрузки и запрос подтверждения установки", Cards.chevron(c), new Runnable() {
+            @Override public void run() {
+                ctx.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName()));
+            }
+        });
+        box.addView(sec);
 
         // ---------- Резервная копия ----------
         box.addView(Cards.group(c, "Резервная копия"));
         LinearLayout bk = Cards.card(c);
-        Cards.row(c, bk, Icons.SHARE, "Поделиться копией", "Настройки, избранное, история поиска и пропущенные версии одним текстом. Идентификатор устройства не включается",
+        Cards.row(c, bk, Icons.SHARE, "Поделиться копией", "Настройки, избранное и история одним текстом. Идентификатор устройства не включается",
                 Cards.chevron(c), new Runnable() {
                     @Override public void run() {
                         try {
@@ -426,29 +479,28 @@ public class SettingsScreen extends Screen {
                 catch (Throwable t) { host.toast("Не удалось создать копию"); }
             }
         });
-        Cards.row(c, bk, Icons.REFRESH, "Восстановить из буфера обмена", "Скопируйте текст копии, затем нажмите сюда. Текущие настройки будут заменены",
-                Cards.chevron(c), new Runnable() {
+        Cards.row(c, bk, Icons.REFRESH, "Восстановить из буфера обмена", "Заменит текущие настройки", Cards.chevron(c), new Runnable() {
+            @Override public void run() {
+                confirm("Восстановить из копии?", "Настройки, избранное и история из буфера обмена заменят текущие.", "Восстановить", new Runnable() {
                     @Override public void run() {
-                        confirm("Восстановить из копии?", "Настройки, избранное и история из буфера обмена заменят текущие.", "Восстановить", new Runnable() {
-                            @Override public void run() {
-                                try {
-                                    android.content.ClipboardManager cm = (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
-                                    android.content.ClipData cd = cm == null ? null : cm.getPrimaryClip();
-                                    CharSequence cs = cd == null || cd.getItemCount() == 0 ? null : cd.getItemAt(0).coerceToText(ctx);
-                                    int n = Backup.restore(cs == null ? null : cs.toString());
-                                    host.toast("Восстановлено пунктов: " + n);
-                                    host.restartTheme();
-                                } catch (Throwable t) { host.toast(t.getMessage() == null ? "Не удалось восстановить" : t.getMessage()); }
-                            }
-                        });
+                        try {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+                            android.content.ClipData cd = cm == null ? null : cm.getPrimaryClip();
+                            CharSequence cs = cd == null || cd.getItemCount() == 0 ? null : cd.getItemAt(0).coerceToText(ctx);
+                            int n = Backup.restore(cs == null ? null : cs.toString());
+                            host.toast("Восстановлено пунктов: " + n);
+                            host.restartTheme();
+                        } catch (Throwable t) { host.toast(t.getMessage() == null ? "Не удалось восстановить" : t.getMessage()); }
                     }
                 });
+            }
+        });
         box.addView(bk);
 
         // ---------- Диагностика ----------
         box.addView(Cards.group(c, "Диагностика"));
         LinearLayout dg = Cards.card(c);
-        Cards.row(c, dg, Icons.WIFI, "Проверка соединения", "Подпись запросов, доступность каталога, тип сети и VPN", Cards.chevron(c), new Runnable() {
+        Cards.row(c, dg, Icons.WIFI, "Проверка соединения", "Подпись запросов, доступ к каталогу, сеть и VPN", Cards.chevron(c), new Runnable() {
             @Override public void run() {
                 final String[] result = {""};
                 final android.app.AlertDialog d = new android.app.AlertDialog.Builder(ctx).setTitle("Проверка соединения")
@@ -465,13 +517,23 @@ public class SettingsScreen extends Screen {
                 });
             }
         });
-        Cards.row(c, dg, Icons.INFO, "Журнал ошибок", "Отчёт о последнем сбое, который можно скопировать и отправить разработчику",
+        Cards.row(c, dg, Icons.INFO, "Журнал ошибок", "Отчёт о последнем сбое для разработчика",
                 Cards.value(c, CrashLog.exists(c) ? "Есть" : "Нет"), new Runnable() {
                     @Override public void run() {
                         if (CrashLog.exists(ctx)) CrashLog.showReport(host.activity(), "Журнал ошибок", "Последний сбой приложения.");
                         else host.toast("Сбоев не было");
                     }
                 });
+        Cards.row(c, dg, Icons.REFRESH, "Сбросить сетевую сессию", "Новый идентификатор устройства и подпись запросов", Cards.chevron(c), new Runnable() {
+            @Override public void run() {
+                confirm("Сбросить сетевую сессию?", "Приложение получит новый идентификатор и подпись при следующем запросе.", "Сбросить", new Runnable() {
+                    @Override public void run() {
+                        Prefs.sp.edit().remove("sig").remove("device_id").apply();
+                        host.toast("Сессия сброшена");
+                    }
+                });
+            }
+        });
         box.addView(dg);
 
         // ---------- О приложении ----------
@@ -489,7 +551,8 @@ public class SettingsScreen extends Screen {
         });
         Cards.row(c, about, Icons.REFRESH, "Сбросить настройки", "Вернуть значения по умолчанию", Cards.chevron(c), new Runnable() {
             @Override public void run() {
-                confirm("Сбросить настройки?", "Тема, акцент, загрузка и каталог вернутся к значениям по умолчанию. История поиска останется.", "Сбросить", new Runnable() {
+                confirm("Сбросить настройки?", "Тема, акцент, обновления, загрузка, каталог и настройки главной вернутся к значениям по умолчанию. "
+                        + "История поиска, избранное и исключения останутся.", "Сбросить", new Runnable() {
                     @Override public void run() { Prefs.resetSettings(); host.restartTheme(); }
                 });
             }
@@ -526,6 +589,15 @@ public class SettingsScreen extends Screen {
             });
             box.addView(thanks);
         }
+        if (keepY > 0) sv.post(new Runnable() {
+            @Override public void run() { sv.scrollTo(0, keepY); }
+        });
+    }
+
+    /** Периодическая проверка в фоне: JobScheduler с Android 5.0, на Android 4.x — AlarmManager. */
+    private void scheduleJob() {
+        if (android.os.Build.VERSION.SDK_INT >= 21) UpdateJob.schedule(ctx, true);
+        else UpdateAlarm.schedule(ctx);
     }
 
     /** Режим root включается осознанно: предупреждение и проверка, что root-доступ действительно выдан. */
@@ -560,7 +632,7 @@ public class SettingsScreen extends Screen {
 
     private void addAccent(LinearLayout card) {
         final Context c = ctx;
-        int cur = Prefs.accent();
+        int cur = accentIdx();
         int curColor = T.dark ? T.ACCENT_DARK[cur] : T.ACCENT_LIGHT[cur];
         Cards.row(c, card, Cards.colorTile(c, curColor), "Акцентный цвет", T.ACCENT_NAMES[cur], null, null);
         LinearLayout row = UI.row(c);

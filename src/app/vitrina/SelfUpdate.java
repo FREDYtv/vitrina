@@ -16,8 +16,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Обновление самой Витрины через GitHub Releases. Запускается только по нажатию кнопки «Проверить обновление»: ни фоновых проверок,
- * ни запросов при старте. Обращается к api.github.com и github.com (редирект на домены загрузок GitHub), больше ни к чему.
+ * Обновление самой Витрины через GitHub Releases. Последний релиз запрашивается по нажатию «Проверить обновление Витрины»
+ * и автоматически при открытии главного экрана (не чаще раза в 12 часов) — только для плашки «Доступно обновление».
+ * Обращается к api.github.com и github.com (при скачивании), больше ни к чему.
  * Перед установкой проверяет контрольную сумму файла (из релиза) и подпись: сертификат APK должен совпасть с релизным ключом проекта.
  */
 final class SelfUpdate {
@@ -38,6 +39,55 @@ final class SelfUpdate {
     }
 
     interface Progress { void on(long done, long total); }
+
+    // ---- плашка «Доступно обновление» на главной (фоновая проверка не чаще раза в 12 часов) ----
+
+    interface OnRelease { void onRelease(Release r); }
+
+    private static final Object LOCK = new Object();
+    private static volatile Release latestKnown;
+    private static volatile long checkedAt, failedAt;
+    private static volatile boolean checking;
+    private static final long CHECK_EVERY = 12L * 3600 * 1000, RETRY_AFTER_FAIL = 10L * 60 * 1000;
+
+    /** Есть ли более новая версия, чем установленная (по последнему ответу GitHub), или null. */
+    static Release newer(Context c) {
+        Release r = latestKnown;
+        if (r == null || r.tag.isEmpty() || r.url.isEmpty()) return null;
+        return UpdateMath.isNewer(r.tag, Util.installedVersionName(c, c.getPackageName())) ? r : null;
+    }
+
+    /**
+     * Фоновая проверка последнего релиза GitHub для плашки на главной: не чаще раза в 12 часов
+     * (после ошибки — не чаще раза в 10 минут). Callback вызывается в главном потоке.
+     */
+    static void checkForBanner(final Context c, final OnRelease cb) {
+        final Context app = c.getApplicationContext();
+        long now = System.currentTimeMillis();
+        boolean fresh = checkedAt > 0 && now - checkedAt < CHECK_EVERY;
+        boolean waitRetry = failedAt > 0 && now - failedAt < RETRY_AFTER_FAIL;
+        if (fresh || waitRetry || checking) {
+            if (fresh && cb != null) App.main.post(new Runnable() { @Override public void run() { cb.onRelease(newer(app)); } });
+            return;
+        }
+        synchronized (LOCK) {
+            if (checking) return;
+            checking = true;
+        }
+        App.io.execute(new Runnable() {
+            @Override public void run() {
+                Release res = null;
+                try { res = latest(app); } catch (Throwable ignored) { }
+                if (res != null) { latestKnown = res; checkedAt = System.currentTimeMillis(); failedAt = 0; }
+                else { failedAt = System.currentTimeMillis(); }
+                checking = false;
+                if (cb != null) {
+                    final Release out = newer(app);
+                    App.main.post(new Runnable() { @Override public void run() { cb.onRelease(out); } });
+                }
+            }
+        });
+    }
 
     private static HttpURLConnection open(Context c, String url) throws IOException {
         HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
@@ -99,7 +149,7 @@ final class SelfUpdate {
         try {
             int code = h.getResponseCode();
             if (code != 200) throw new IOException("GitHub ответил HTTP " + code);
-            long len = h.getContentLengthLong();
+            long len = Http.contentLength(h);
             if (len > MAX_APK || r.size > MAX_APK) throw new IOException("Файл слишком большой для Витрины");
             long total = len > 0 ? len : r.size;
             MessageDigest md = MessageDigest.getInstance("SHA-256");

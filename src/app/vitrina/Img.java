@@ -75,25 +75,27 @@ public class Img {
     static void full(ImageView v, String url) { load(v, url, FULL); }
 
     private static void load(final ImageView v, final String url, final int kind) {
-        v.setTag(url);
+        final String key = url == null ? "" : url + "#" + kind;   // kind в теге: один и тот же URL для иконки и скриншота — разные картинки
+        v.setTag(key);
         v.setImageDrawable(null);
         if (url == null || url.isEmpty()) return;
-        final String key = url + "#" + kind;
         Bitmap hit = mem.get(key);
         if (hit != null) { v.setImageBitmap(hit); return; }
         pool.execute(new Runnable() {
             @Override public void run() {
-                if (!url.equals(v.getTag())) return;       // вью уже переиспользовано под другую картинку
-                if (kind == SHOT && saving() && !onDisk(url, kind)) return;   // экономия трафика: остаётся серый прямоугольник, по нажатию скриншот откроется на весь экран
+                if (!key.equals(v.getTag())) return;       // вью уже переиспользовано под другую картинку
+                if (kind == SHOT && (saving() || Prefs.fast()) && !onDisk(url, kind)) return;   // быстрый режим: скриншоты — только по нажатию
                 final Bitmap b = fetch(url, kind);
                 if (b == null) return;
                 mem.put(key, b);
                 App.main.post(new Runnable() {
                     @Override public void run() {
-                        if (url.equals(v.getTag())) {
+                        if (key.equals(v.getTag())) {
                             v.setImageBitmap(b);
-                            v.setAlpha(0f);
-                            v.animate().alpha(1f).setDuration(160).start();
+                            if (!Prefs.fast()) {
+                                v.setAlpha(0f);
+                                v.animate().alpha(1f).setDuration(160).start();
+                            }
                         }
                     }
                 });
@@ -162,13 +164,13 @@ public class Img {
     }
 
     private static byte[] download(String url) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection c = Http.open(url);
         try {
             c.setConnectTimeout(10000);
             c.setReadTimeout(20000);
             Http.cdnHeaders(c);
             if (c.getResponseCode() != 200) return null;
-            long len = c.getContentLengthLong();
+            long len = Http.contentLength(c);
             if (len > MAX_DOWNLOAD) return null;
             ByteArrayOutputStream bo = new ByteArrayOutputStream(len > 0 ? (int) len : 65536);
             try (InputStream in = c.getInputStream()) {

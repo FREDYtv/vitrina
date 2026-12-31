@@ -59,7 +59,8 @@ public class ChangelogScreen extends Screen {
             @Override public void onClick(View v) {
                 boolean open = body.getVisibility() == View.VISIBLE;
                 body.setVisibility(open ? View.GONE : View.VISIBLE);
-                chev.animate().rotation(open ? 0 : 180).setDuration(150).start();
+                chev.setRotation(open ? 0 : 180);
+                if (!Prefs.fast()) chev.animate().rotation(open ? 0 : 180).setDuration(150).start();
             }
         });
         return card;
@@ -80,7 +81,7 @@ public class ChangelogScreen extends Screen {
             dot.setBackground(UI.shape(color, 4));
             h.addView(dot, UI.lp(8, 8));
             TextView lbl = UI.tv(c, Changelog.tagName(tag).toUpperCase(), 12, T.text2, 2);
-            lbl.setLetterSpacing(0.08f);
+            if (android.os.Build.VERSION.SDK_INT >= 21 && !T.retro) lbl.setLetterSpacing(0.08f);
             h.addView(lbl, UI.lp(UI.WRAP, UI.WRAP, 8, 0, 0, 0));
             body.addView(h, UI.lp(UI.MATCH, UI.WRAP, 0, 14, 0, 2));
             for (Object[] it : e.items) {

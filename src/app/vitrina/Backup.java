@@ -6,17 +6,15 @@ import org.json.JSONObject;
 
 /** Экспорт и импорт настроек, избранного и истории одним текстом (JSON). Идентификатор устройства не включается. */
 public class Backup {
-    private static final String[] BOOL = {"auto", "wifi_only", "tv", "check_start", "hist_on", "amoled", "show_recent", "show_favs", "two_rows", "home_full", "search_bottom", "home_daily"};
-    private static final String[] INT = {"theme", "accent", "installer", "upd_src", "bg_hours", "img_mb", "start_tab", "saver", "apk_keep_h", "shelves", "split_save", "pkg_mode", "dl_threads", "dl_parallel", "catalog"};
-    private static final String[] STR = {"hist", "favs", "recent", "ignored"};
+    private static final String[] STR = {"hist", "favs", "recent", "ignored", "saved_meta"};
 
     static String export() throws Exception {
         JSONObject o = new JSONObject();
         o.put("app", "vitrina");
         o.put("v", 1);
         SharedPreferences sp = Prefs.sp;
-        for (String k : BOOL) if (sp.contains(k)) o.put(k, sp.getBoolean(k, false));
-        for (String k : INT) if (sp.contains(k)) o.put(k, sp.getInt(k, 0));
+        for (String k : Prefs.BOOL_KEYS) if (sp.contains(k)) o.put(k, sp.getBoolean(k, false));
+        for (String k : Prefs.INT_KEYS) if (sp.contains(k)) o.put(k, sp.getInt(k, 0));
         for (String k : STR) if (sp.contains(k)) o.put(k, sp.getString(k, ""));
         return o.toString(2);
     }
@@ -30,8 +28,18 @@ public class Backup {
         SharedPreferences.Editor e = Prefs.sp.edit();
         int n = 0;
         try {
-            for (String k : BOOL) if (o.has(k)) { e.putBoolean(k, o.getBoolean(k)); n++; }
-            for (String k : INT) if (o.has(k)) { e.putInt(k, o.getInt(k)); n++; }
+            for (String k : Prefs.BOOL_KEYS) if (o.has(k)) { e.putBoolean(k, o.getBoolean(k)); n++; }
+            for (String k : Prefs.INT_KEYS) {
+                if (!o.has(k)) continue;
+                int v = o.getInt(k);
+                if (k.equals("theme")) v = clamp(v, 0, 2);
+                if (k.equals("accent")) v = clamp(v, 0, T.ACCENT_NAMES.length - 1);
+                if (k.equals("installer")) v = clamp(v, 0, 2);
+                if (k.equals("saver")) v = clamp(v, 0, 2);
+                if (k.equals("start_tab")) v = clamp(v, -1, 2);
+                e.putInt(k, v);
+                n++;
+            }
             for (String k : STR) {
                 if (!o.has(k)) continue;
                 String s = o.getString(k);
@@ -45,4 +53,7 @@ public class Backup {
         e.apply();
         return n;
     }
+
+    /** Значения из чужой или старой копии не должны ронять экраны (индексы тем, акцентов и т. п.). */
+    private static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 }

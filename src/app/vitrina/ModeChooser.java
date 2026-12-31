@@ -33,7 +33,7 @@ final class ModeChooser extends FrameLayout {
 
         ImageView logo = new ImageView(c);
         Drawable ic = null;
-        try { ic = c.getDrawable(R.mipmap.ic_launcher); } catch (Throwable ignored) { }
+        try { ic = c.getResources().getDrawable(R.mipmap.ic_launcher); } catch (Throwable ignored) { }
         if (ic != null) logo.setImageDrawable(ic);
         col.addView(logo, new LinearLayout.LayoutParams(UI.dp(88), UI.dp(88)));
 

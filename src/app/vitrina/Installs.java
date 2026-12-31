@@ -50,7 +50,11 @@ public class Installs {
     static void add(Listener l) { if (!listeners.contains(l)) listeners.add(l); }
     static void remove(Listener l) { listeners.remove(l); }
 
-    static void cancel(String pkg) { cancelled.add(pkg); }
+    static void cancel(String pkg) {
+        cancelled.add(pkg);
+        DownloadService.abort(pkg);      // разорвать соединения: отмена срабатывает сразу, а не после таймаута чтения
+        RootInstaller.cancel(pkg);       // и прервать установку под root, если она идёт
+    }
     static boolean isCancelled(String pkg) { return cancelled.contains(pkg); }
     static void clearCancel(String pkg) { cancelled.remove(pkg); }
 

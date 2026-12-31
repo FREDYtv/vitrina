@@ -10,6 +10,7 @@ import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -21,13 +22,15 @@ public class UpdateJob extends JobService {
     static final int ID = 7001;
 
     static void schedule(Context c, boolean force) {
+        if (Build.VERSION.SDK_INT < 21) return;                     // JobScheduler появился в Android 5.0
         try {
-            JobScheduler js = c.getSystemService(JobScheduler.class);
+            JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+            if (js == null) return;
             int h = Prefs.bgHours();
             if (h <= 0) { js.cancel(ID); return; }
             long period = h * 3600_000L;
             int net = Prefs.wifiOnly() ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_ANY;
-            JobInfo cur = js.getPendingJob(ID);
+            JobInfo cur = Build.VERSION.SDK_INT >= 24 ? js.getPendingJob(ID) : null;   // getPendingJob появился в Android 7.0
             if (!force && cur != null && cur.getIntervalMillis() == period && cur.getNetworkType() == net) return;
             js.schedule(new JobInfo.Builder(ID, new ComponentName(c, UpdateJob.class))
                     .setRequiredNetworkType(net).setPeriodic(period).setPersisted(true).build());
@@ -55,7 +58,7 @@ public class UpdateJob extends JobService {
             boolean fresh = false;
             for (String k : keys) if (!old.contains(k)) fresh = true;
             Prefs.setNotified(android.text.TextUtils.join(",", keys));
-            if (!fresh || keys.isEmpty()) return;
+            if (!fresh || keys.isEmpty() || App.inForeground()) return;   // при открытом приложении список и так виден — не мешаем уведомлением
 
             StringBuilder names = new StringBuilder();
             for (int i = 0; i < Math.min(3, Updates.updates.size()); i++) {
@@ -67,13 +70,13 @@ public class UpdateJob extends JobService {
             Installer.ensureChannels(c);
             PendingIntent pi = PendingIntent.getActivity(c, 11,
                     new Intent(c, MainActivity.class).putExtra("open_tab", 1).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            Notification n = new Notification.Builder(c, Installer.CH_UPD)
-                    .setSmallIcon(R.drawable.ic_notify).setColor(0xFF0A6EFF).setLargeIcon(Installer.largeIcon(c))
+                    PendingIntent.FLAG_UPDATE_CURRENT | UI.piImmutable());
+            Notification n = Installer.color(Installer.builder(c, Installer.CH_UPD).setSmallIcon(R.drawable.ic_notify), 0xFF0A6EFF)
+                    .setLargeIcon(Installer.largeIcon(c))
                     .setContentTitle("Доступны обновления: " + Updates.updates.size())
                     .setContentText(names.toString())
                     .setContentIntent(pi).setAutoCancel(true).build();
-            c.getSystemService(NotificationManager.class).notify(7002, n);
+            Installer.nm(c).notify(7002, n);
         } catch (Throwable ignored) { }
     }
 }

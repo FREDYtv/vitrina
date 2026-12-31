@@ -25,6 +25,9 @@ public class DetailScreen extends Screen implements Installs.Listener {
     private FrameLayout favBtn, body;
     private LinearLayout leftCol, rightCol;
     private boolean twoPane;
+    private TextView dlLabel;
+    private View dlBar, dlBarFill;
+    private ProgressBar dlProgress;
 
     @Override int maxWidthDp() { return 1180; }
     private boolean alive = true;
@@ -251,6 +254,9 @@ public class DetailScreen extends Screen implements Installs.Listener {
             content.addView(wn);
         }
 
+        // --- разрешения ---
+        addPermissions(c);
+
         // --- отзывы ---
         content.addView(Comp.sectionTitle(c, "Оценки и отзывы", "Все", new Runnable() {
             @Override public void run() { host.push(new ReviewsScreen(pkg, info.name, info.rating, info.votes)); }
@@ -272,7 +278,7 @@ public class DetailScreen extends Screen implements Installs.Listener {
             sum.addView(bars, UI.lp(0, UI.WRAP, 20, 0, 0, 0));
             ((LinearLayout.LayoutParams) bars.getLayoutParams()).weight = 1;
             content.addView(sum);
-            loadStats(bars);
+            if (!Prefs.fast()) loadStats(bars);      // быстрый режим: без разбивки оценок
         }
         final LinearLayout reviews = UI.col(c);
         reviews.setPadding(UI.dp(16), UI.dp(12), UI.dp(16), 0);
@@ -331,8 +337,76 @@ public class DetailScreen extends Screen implements Installs.Listener {
         content.addView(links);
 
         // --- ещё в категории ---
-        if (!cat.isEmpty()) loadSimilar(cat);
+        if (!cat.isEmpty() && !Prefs.fast()) loadSimilar(cat);   // быстрый режим: без лишнего запроса «ещё в категории»
         content.addView(UI.space(c, 32));
+    }
+
+    /** Опасные разрешения установленного приложения (или скачанного APK): видны до установки/обновления. */
+    private void addPermissions(final Context c) {
+        try {
+            android.content.pm.PackageManager pm = c.getPackageManager();
+            int flags = android.content.pm.PackageManager.GET_PERMISSIONS;
+            String[] perms = null;
+            if (Util.installedVersion(c, pkg) >= 0) {
+                perms = pm.getPackageInfo(pkg, flags).requestedPermissions;
+            } else {
+                for (java.io.File f : Installer.listFiles(c, pkg)) {
+                    if (!f.getName().endsWith(".apk")) continue;
+                    android.content.pm.PackageInfo ai = pm.getPackageArchiveInfo(f.getAbsolutePath(), flags);
+                    if (ai != null && ai.requestedPermissions != null) { perms = ai.requestedPermissions; break; }
+                }
+            }
+            if (perms == null) return;
+            final java.util.LinkedHashSet<String> risky = new java.util.LinkedHashSet<>();
+            for (String p : perms) { String n = permName(p); if (n != null) risky.add(n); }
+            if (risky.isEmpty()) return;
+            StringBuilder sb = new StringBuilder();
+            int shown = 0;
+            for (String n : risky) { if (shown == 4) { sb.append(" и ещё ").append(risky.size() - 4); break; } if (shown++ > 0) sb.append(" · "); sb.append(n); }
+            content.addView(Comp.sectionTitle(c, "Разрешения", null, null));
+            LinearLayout pc = Cards.card(c);
+            Cards.row(c, pc, Icons.SHIELD, risky.size() + " " + plural(risky.size(), "разрешение", "разрешения", "разрешений"),
+                    sb.toString(), Cards.chevron(c), new Runnable() {
+                        @Override public void run() {
+                            StringBuilder all = new StringBuilder();
+                            for (String n : risky) { if (all.length() > 0) all.append("\n• "); else all.append("• "); all.append(n); }
+                            new android.app.AlertDialog.Builder(ctx).setTitle("Опасные разрешения")
+                                    .setMessage("Приложение запрашивает доступ:\n\n" + all)
+                                    .setPositiveButton("Понятно", null).show();
+                        }
+                    });
+            content.addView(pc);
+        } catch (Throwable ignored) { }
+    }
+
+    private static String plural(int n, String one, String few, String many) {
+        int m10 = n % 10, m100 = n % 100;
+        if (m10 == 1 && m100 != 11) return one;
+        if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+        return many;
+    }
+
+    /** Названия «опасных» разрешений Android; обычные (интернет, сеть, вибрация) не показываем. */
+    private static String permName(String p) {
+        if (p == null || !p.startsWith("android.permission.")) return null;
+        switch (p.substring("android.permission.".length())) {
+            case "CAMERA": return "Камера";
+            case "RECORD_AUDIO": return "Микрофон";
+            case "ACCESS_FINE_LOCATION": case "ACCESS_COARSE_LOCATION": return "Геолокация";
+            case "ACCESS_BACKGROUND_LOCATION": return "Геолокация (фон)";
+            case "READ_CONTACTS": case "WRITE_CONTACTS": return "Контакты";
+            case "READ_SMS": case "RECEIVE_SMS": case "SEND_SMS": return "СМС";
+            case "CALL_PHONE": case "READ_PHONE_STATE": case "READ_CALL_LOG": return "Телефон";
+            case "READ_EXTERNAL_STORAGE": case "WRITE_EXTERNAL_STORAGE": return "Файлы";
+            case "READ_MEDIA_IMAGES": case "READ_MEDIA_VIDEO": case "READ_MEDIA_AUDIO": return "Медиафайлы";
+            case "READ_CALENDAR": case "WRITE_CALENDAR": return "Календарь";
+            case "BODY_SENSORS": return "Датчики тела";
+            case "REQUEST_INSTALL_PACKAGES": return "Установка APK";
+            case "SYSTEM_ALERT_WINDOW": return "Поверх окон";
+            case "READ_PHONE_NUMBERS": return "Номер телефона";
+            case "ANSWER_PHONE_CALLS": return "Ответ на звонки";
+            default: return null;
+        }
     }
 
     private void addKv(LinearLayout card, String k, String v) {
@@ -487,7 +561,6 @@ public class DetailScreen extends Screen implements Installs.Listener {
 
     private void renderCore() {
         final Context c = ctx;
-        actionBox.removeAllViews();
         Installs.St st = Installs.get(pkg);
         long inst = Util.installedVersion(c, pkg);
         if ((st.kind == Installs.READY || st.kind == Installs.INSTALLING) && inst >= info.versionCode && inst >= 0) {
@@ -497,30 +570,43 @@ public class DetailScreen extends Screen implements Installs.Listener {
         }
         boolean supported = info.minSdk <= 0 || info.minSdk <= Build.VERSION.SDK_INT;
 
-        if (st.kind == Installs.PREPARING || st.kind == Installs.DOWNLOADING) {
-            LinearLayout top = UI.row(c);
+        // Загрузка идёт: прогресс приходит несколько раз в секунду. Показываем его, только обновляя текст и полосу:
+        // кнопка «Отмена» остаётся той же самой, поэтому нажатие не теряется между перерисовками.
+        if ((st.kind == Installs.PREPARING || st.kind == Installs.DOWNLOADING) && dlLabel != null) {
             int pct = st.percent();
-            String label = st.kind == Installs.PREPARING ? "Подготовка…"
-                    : "Загрузка" + (pct >= 0 ? " " + pct + "%" : "") + (st.total > 0 ? " · " + Util.size(st.done) + " из " + Util.size(st.total) : "");
-            top.addView(UI.tv(c, label, 14.5f, T.text, 1), UI.weight(UI.WRAP, 1));
+            dlLabel.setText(dlText(st, pct));
+            paintDlBar(st, pct);
+            return;
+        }
+        dlLabel = null; dlBar = null; dlBarFill = null; dlProgress = null;
+        actionBox.removeAllViews();
+
+        if (st.kind == Installs.PREPARING || st.kind == Installs.DOWNLOADING) {
+            int pct = st.percent();
+            LinearLayout top = UI.row(c);
+            dlLabel = UI.tv(c, dlText(st, pct), 14.5f, T.text, 1);
+            top.addView(dlLabel, UI.weight(UI.WRAP, 1));
             top.addView(UI.button(c, "Отмена", false, new View.OnClickListener() {
-                @Override public void onClick(View v) { Installs.cancel(pkg); }
+                @Override public void onClick(View v) {
+                    Installs.cancel(pkg);
+                    v.setEnabled(false);
+                    ((TextView) v).setText("Отмена…");   // сразу видно, что нажатие сработало
+                }
             }));
             actionBox.addView(top);
-            if (pct >= 0 && st.kind == Installs.DOWNLOADING) {
-                LinearLayout bar = UI.row(c);
-                bar.setBackground(UI.shape(T.surface2, 4));
-                View fill = new View(c);
-                fill.setBackground(UI.shape(T.accent, 4));
-                bar.addView(fill, new LinearLayout.LayoutParams(0, -1, Math.max(1, pct)));
-                bar.addView(new View(c), new LinearLayout.LayoutParams(0, -1, Math.max(0.01f, 100 - pct)));
-                actionBox.addView(bar, UI.lp(UI.MATCH, 8, 0, 8, 0, 4));
-            } else {
-                ProgressBar pb = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
-                pb.setIndeterminate(true);
-                pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(T.accent));
-                actionBox.addView(pb, UI.lp(UI.MATCH, 8, 0, 8, 0, 4));
-            }
+            LinearLayout bar = UI.row(c);
+            bar.setBackground(UI.shape(T.surface2, 4));
+            dlBarFill = new View(c);
+            dlBarFill.setBackground(UI.shape(T.accent, 4));
+            bar.addView(dlBarFill, new LinearLayout.LayoutParams(0, -1, Math.max(1, pct)));
+            bar.addView(new View(c), new LinearLayout.LayoutParams(0, -1, Math.max(1, 100 - Math.max(0, pct))));
+            dlBar = bar;
+            dlProgress = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
+            dlProgress.setIndeterminate(true);
+            dlProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(T.accent));
+            actionBox.addView(bar, UI.lp(UI.MATCH, 8, 0, 8, 0, 4));
+            actionBox.addView(dlProgress, UI.lp(UI.MATCH, 8, 0, 8, 0, 4));
+            paintDlBar(st, pct);
             return;
         }
         if (st.kind == Installs.INSTALLING) {
@@ -582,6 +668,27 @@ public class DetailScreen extends Screen implements Installs.Listener {
             ((LinearLayout.LayoutParams) r.getChildAt(1).getLayoutParams()).weight = 1;
             actionBox.addView(UI.tv(c, "Установлена актуальная версия " + Util.installedVersionName(c, pkg), 13, T.text2, 0), UI.lp(UI.WRAP, UI.WRAP, 0, 0, 0, 8));
             actionBox.addView(r);
+        }
+    }
+
+    private static String dlText(Installs.St st, int pct) {
+        return st.kind == Installs.PREPARING ? "Подготовка…"
+                : "Загрузка" + (pct >= 0 ? " " + pct + "%" : "") + (st.total > 0 ? " · " + Util.size(st.done) + " из " + Util.size(st.total) : "");
+    }
+
+    /** Полоса загрузки: заполнение по процентам или бегущая, пока процент неизвестен. */
+    private void paintDlBar(Installs.St st, int pct) {
+        boolean determinate = pct >= 0 && st.kind == Installs.DOWNLOADING;
+        if (dlBar != null) dlBar.setVisibility(determinate ? View.VISIBLE : View.GONE);
+        if (dlProgress != null) dlProgress.setVisibility(determinate ? View.GONE : View.VISIBLE);
+        if (determinate && dlBar != null && dlBarFill != null) {
+            LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) dlBarFill.getLayoutParams();
+            p.weight = Math.max(1, pct);
+            dlBarFill.setLayoutParams(p);
+            View rest = ((LinearLayout) dlBar).getChildAt(1);
+            LinearLayout.LayoutParams q = (LinearLayout.LayoutParams) rest.getLayoutParams();
+            q.weight = Math.max(1, 100 - pct);
+            rest.setLayoutParams(q);
         }
     }
 

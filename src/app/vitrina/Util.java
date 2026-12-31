@@ -11,6 +11,7 @@ import java.util.Locale;
 public class Util {
     static String size(long b) {
         if (b <= 0) return "—";
+        if (b < 1024) return b + " Б";
         double mb = b / 1048576.0;
         if (mb >= 1024) return String.format(new Locale("ru"), "%.1f ГБ", mb / 1024);
         if (mb >= 10) return String.format(new Locale("ru"), "%.0f МБ", mb);
@@ -43,6 +44,7 @@ public class Util {
     static String androidName(int sdk) {
         if (sdk <= 0) return "";
         if (sdk >= 33) return "Android " + (sdk - 20);
+        if (sdk == 32) return "Android 12L";
         if (sdk >= 28) return "Android " + (sdk - 19);
         if (sdk == 27) return "Android 8.1";
         if (sdk == 26) return "Android 8.0";
@@ -51,6 +53,8 @@ public class Util {
         if (sdk == 23) return "Android 6.0";
         if (sdk == 22) return "Android 5.1";
         if (sdk == 21) return "Android 5.0";
+        if (sdk == 20) return "Android 4.4W";
+        if (sdk == 19) return "Android 4.4";
         return "API " + sdk;
     }
 
@@ -102,6 +106,44 @@ public class Util {
         } catch (Throwable t) {
             return "";
         }
+    }
+
+    /** SHA-256 подписи установленного приложения (любого пакета), AA:BB:… или null. */
+    static String signatureSha256Of(Context c, String pkg) {
+        try {
+            PackageManager pm = c.getPackageManager();
+            byte[] cert;
+            if (Build.VERSION.SDK_INT >= 28) {
+                PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
+                if (pi.signingInfo == null) return null;
+                android.content.pm.Signature[] sigs = pi.signingInfo.getApkContentsSigners();
+                if (sigs == null || sigs.length == 0) return null;
+                cert = sigs[0].toByteArray();
+            } else {
+                @SuppressWarnings("deprecation")
+                PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
+                if (pi.signatures == null || pi.signatures.length == 0) return null;
+                cert = pi.signatures[0].toByteArray();
+            }
+            return sha256Hex(cert);
+        } catch (Throwable t) { return null; }
+    }
+
+    /** SHA-256 подписи скачанного APK-файла, AA:BB:… или null. */
+    static String apkSignatureSha256(Context c, java.io.File apk) {
+        try {
+            @SuppressWarnings("deprecation")
+            PackageInfo pi = c.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNATURES);
+            if (pi == null || pi.signatures == null || pi.signatures.length == 0) return null;
+            return sha256Hex(pi.signatures[0].toByteArray());
+        } catch (Throwable t) { return null; }
+    }
+
+    private static String sha256Hex(byte[] cert) throws Exception {
+        byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(cert);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < d.length; i++) { if (i > 0) sb.append(':'); sb.append(String.format("%02X", d[i])); }
+        return sb.toString();
     }
 
     static void copy(Context c, String label, String text) {

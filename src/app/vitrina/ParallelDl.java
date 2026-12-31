@@ -176,7 +176,7 @@ final class ParallelDl {
                                  AtomicBoolean abort, List<HttpURLConnection> open) throws IOException {
         long have = seg.isFile() ? seg.length() : 0;
         if (have >= want) return;
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection c = Http.open(url);
         synchronized (open) { open.add(c); }
         try {
             c.setConnectTimeout(15000);

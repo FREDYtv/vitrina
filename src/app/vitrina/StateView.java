@@ -19,7 +19,7 @@ public class StateView extends FrameLayout {
     StateView(Context c) {
         super(c);
         pb = new ProgressBar(c);
-        pb.setIndeterminateTintList(ColorStateList.valueOf(T.accent));
+        UI.progressTint(pb);
         addView(pb, new LayoutParams(UI.dp(36), UI.dp(36), Gravity.CENTER));
         err = UI.col(c);
         err.setGravity(Gravity.CENTER_HORIZONTAL);

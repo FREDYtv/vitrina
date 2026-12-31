@@ -80,7 +80,8 @@ public class Comp {
         return r;
     }
 
-    private static String chipLabel(boolean compact) {
+    /** Надпись на кнопке каталога (её же обновляет вкладка «Поиск» после смены каталога в настройках). */
+    static String catalogLabel(boolean compact) {
         boolean tv = Prefs.catalogTv();
         return compact ? (tv ? "ТВ" : "Тел.") : "Каталог: " + (tv ? "ТВ" : "Смартфон");
     }
@@ -88,7 +89,7 @@ public class Comp {
     /** Кнопка «Каталог: Смартфон / ТВ»: быстро переключает каталог, не заходя в настройки и не закрывая поиск. */
     static TextView catalogChip(final Context c, final Host host, final boolean compact) {
         final TextView[] ref = new TextView[1];
-        ref[0] = UI.chip(c, chipLabel(compact), true, new View.OnClickListener() {
+        ref[0] = UI.chip(c, catalogLabel(compact), true, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 final String[] items = {"Приложения для телефона", "Приложения для ТВ"};
                 new android.app.AlertDialog.Builder(c).setTitle("Каталог")
@@ -97,7 +98,7 @@ public class Comp {
                                 d.dismiss();
                                 if ((which == 1) == Prefs.tv()) return;
                                 Prefs.setTv(which == 1);
-                                ref[0].setText(chipLabel(compact));
+                                ref[0].setText(catalogLabel(compact));
                                 host.catalogChanged();
                             }
                         }).show();

@@ -1,6 +1,6 @@
 package app.vitrina;
 import java.io.*; import java.nio.file.*;
-public class CT {
+public class ImgCacheTest {
   static void eq(String n, Object a, Object b){ if(!String.valueOf(a).equals(String.valueOf(b))) throw new RuntimeException("FAIL "+n+": "+a+" != "+b); System.out.println("ok  "+n+" = "+a); }
   public static void main(String[] x) throws Exception {
     // Скриншот 1080x2400 в рамку 512x896 (cover): масштаб = max(512/1080, 896/2400)=0.474 -> 512x1137

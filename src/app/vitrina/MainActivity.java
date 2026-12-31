@@ -39,11 +39,18 @@ public class MainActivity extends Activity implements Host {
         setTheme(T.dark ? R.style.Dark : R.style.Light);
         super.onCreate(b);
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(T.bg));
-        getWindow().setStatusBarColor(T.bg);
-        getWindow().setNavigationBarColor(T.surface);
-        int flags = 0;
-        if (!T.dark) flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        getWindow().getDecorView().setSystemUiVisibility(flags);
+        if (Build.VERSION.SDK_INT >= 21) {        // setStatusBarColor/setNavigationBarColor появились в Android 5.0
+            getWindow().setStatusBarColor(T.bg);
+            getWindow().setNavigationBarColor(T.surface);
+        }
+        if (Build.VERSION.SDK_INT >= 23) {       // тёмные значки строки состояния (API 23) и навигации (API 26)
+            int flags = 0;
+            if (!T.dark) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            getWindow().getDecorView().setSystemUiVisibility(flags);
+        }
 
         railMode = Prefs.isTv() || getResources().getConfiguration().smallestScreenWidthDp >= 600;   // планшет и ТВ: навигация слева
         LinearLayout root = railMode ? UI.row(this) : UI.col(this);
@@ -85,7 +92,8 @@ public class MainActivity extends Activity implements Host {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         }
         if (b == null) handleIntent(getIntent());   // при перезапуске из-за темы ссылку второй раз не открываем
-        UpdateJob.schedule(this, false);
+        if (Build.VERSION.SDK_INT >= 21) UpdateJob.schedule(this, false);   // JobScheduler есть с Android 5.0
+        else UpdateAlarm.schedule(this);                                     // на Android 4.x — AlarmManager
         App.main.postDelayed(new Runnable() {
             @Override public void run() { if (!isFinishing()) { if (CrashLog.exists(MainActivity.this)) CrashLog.askIfAny(MainActivity.this); else if (Prefs.deviceMode() != -1) showWhatsNew(); } }
         }, 600);
@@ -215,6 +223,9 @@ public class MainActivity extends Activity implements Host {
         }
         nav.setVisibility(View.VISIBLE);
         setNavVisible(true);
+        if (Prefs.isTv()) content.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);   // без этого пульт больше не попадает в содержимое
+        Screen t = top();                      // вкладка под закрытыми страницами снова на экране: возвращаем ей onShow (слушатели, полки)
+        if (t != null) t.onShow();
     }
 
     @Override public void push(Screen s) {
@@ -236,9 +247,13 @@ public class MainActivity extends Activity implements Host {
             Tv.focusTop();
         }
         setNavVisible(false);
-        w.setAlpha(0f);
-        w.setTranslationX(UI.dp(36));
-        w.animate().alpha(1f).translationX(0).setDuration(180).start();
+        if (Prefs.fast()) {
+            w.setAlpha(1f);                                // быстрый режим: без анимации перехода
+        } else {
+            w.setAlpha(0f);
+            w.setTranslationX(UI.dp(36));
+            w.animate().alpha(1f).translationX(0).setDuration(180).start();
+        }
         s.onShow();
     }
 
@@ -256,9 +271,14 @@ public class MainActivity extends Activity implements Host {
         final View w = stackViews.remove(stackViews.size() - 1);
         Util.hideKeyboard(w);
         s.onHide();
-        w.animate().alpha(0f).translationX(UI.dp(36)).setDuration(150).withEndAction(new Runnable() {
-            @Override public void run() { overlay.removeView(w); s.onDestroy(); }
-        }).start();
+        if (Prefs.fast()) {
+            overlay.removeView(w);
+            s.onDestroy();
+        } else {
+            w.animate().alpha(0f).translationX(UI.dp(36)).setDuration(150).withEndAction(new Runnable() {
+                @Override public void run() { overlay.removeView(w); s.onDestroy(); }
+            }).start();
+        }
         if (stack.isEmpty()) {
             setNavVisible(true);
             if (Prefs.isTv()) content.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
@@ -281,11 +301,15 @@ public class MainActivity extends Activity implements Host {
 
     @Override public void catalogChanged() {
         Screen old = tabs[0];
-        if (old != null) { old.onHide(); old.onDestroy(); tabs[0] = null; tabViews[0] = null; }
-        if (cur == 0) {
-            content.removeAllViews();
-            cur = -1;                         // selectTab пропускает «ту же» вкладку: сбрасываем, чтобы собрать главную заново
-            selectTab(0);
+        if (old instanceof SearchScreen) {
+            old.onCatalogChanged();           // вкладка «Поиск»: остаёмся на экране, запрос и результаты сохраняются
+        } else {
+            if (old != null) { old.onHide(); old.onDestroy(); tabs[0] = null; tabViews[0] = null; }
+            if (cur == 0) {
+                content.removeAllViews();
+                cur = -1;                     // selectTab пропускает «ту же» вкладку: сбрасываем, чтобы собрать главную заново
+                selectTab(0);
+            }
         }
         for (int i = 0; i < stack.size(); i++) stack.get(i).onCatalogChanged();
     }
@@ -388,16 +412,20 @@ public class MainActivity extends Activity implements Host {
     static boolean canInstall(Context c) {
         return Build.VERSION.SDK_INT < 26 || c.getPackageManager().canRequestPackageInstalls();
     }
-
     static void askInstallPermission(final Activity a) {
+        // До Android 6.0 разрешение выдаётся один раз в «Безопасность → Неизвестные источники»
+        final boolean legacy = Build.VERSION.SDK_INT < 23;
         new AlertDialog.Builder(a)
                 .setTitle("Нужно разрешение")
-                .setMessage("Чтобы устанавливать приложения, разрешите Витрине установку из этого источника. "
-                        + "Затем вернитесь и повторите.")
-                .setPositiveButton("Открыть настройки", new android.content.DialogInterface.OnClickListener() {
+                .setMessage(legacy
+                        ? "Чтобы устанавливать приложения, включите «Неизвестные источники» в настройках безопасности (Настройки → Безопасность). Затем вернитесь и повторите."
+                        : "Чтобы устанавливать приложения, разрешите Витрине установку из этого источника. Затем вернитесь и повторите.")
+                .setPositiveButton(legacy ? "Открыть безопасность" : "Открыть настройки", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
-                        a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:" + a.getPackageName())));
+                        try {
+                            if (legacy) a.startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
+                            else a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName())));
+                        } catch (Throwable t) { a.startActivity(new Intent(Settings.ACTION_SETTINGS)); }
                     }
                 })
                 .setNegativeButton("Отмена", null)

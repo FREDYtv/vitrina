@@ -85,5 +85,17 @@
         <receiver
             android:name=".InstallReceiver"
             android:exported="false" />
+
+        <!-- Фоновая проверка на Android 4.x (на 5.0+ работает UpdateJob) -->
+        <receiver
+            android:name=".UpdateAlarm"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name=".UpdateAlarm$UpdateAlarmService"
+            android:exported="false" />
     </application>
 </manifest>

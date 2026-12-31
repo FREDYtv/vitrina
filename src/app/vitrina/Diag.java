@@ -16,13 +16,22 @@ public class Diag {
 
         try {
             ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
-            Network n = cm.getActiveNetwork();
-            NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
-            if (nc == null) sb.append("Сеть: нет подключения\n");
-            else {
-                String type = nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi‑Fi"
-                        : nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "мобильная" : "другая";
-                sb.append("Сеть: ").append(type).append(nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ? ", включён VPN" : "").append("\n");
+            if (Build.VERSION.SDK_INT >= 23) {
+                Network n = cm.getActiveNetwork();
+                NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+                if (nc == null) sb.append("Сеть: нет подключения\n");
+                else {
+                    String type = nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi‑Fi"
+                            : nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "мобильная" : "другая";
+                    sb.append("Сеть: ").append(type).append(nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ? ", включён VPN" : "").append("\n");
+                }
+            } else {
+                // Android 4.x–5.x (до API 23): getActiveNetwork/getNetworkCapabilities недоступны
+                @SuppressWarnings("deprecation")
+                android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
+                if (ni == null || !ni.isConnected()) sb.append("Сеть: нет подключения\n");
+                else sb.append("Сеть: ").append(ni.getType() == ConnectivityManager.TYPE_WIFI ? "Wi‑Fi"
+                        : ni.getType() == ConnectivityManager.TYPE_MOBILE ? "мобильная" : "другая").append("\n");
             }
         } catch (Throwable t) { sb.append("Сеть: не удалось определить\n"); }
 

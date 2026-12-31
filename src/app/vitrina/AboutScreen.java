@@ -34,7 +34,7 @@ public class AboutScreen extends Screen {
         FrameLayout tile = new FrameLayout(c);
         android.graphics.drawable.GradientDrawable tileBg = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xFF0E93FF, 0xFF0044F0});
-        tileBg.setCornerRadius(UI.dp(28));
+        tileBg.setCornerRadius(UI.dp(T.r(28)));
         tile.setBackground(tileBg);
         UI.roundClip(tile, 28);
         ImageView logo = new ImageView(c);
@@ -65,7 +65,7 @@ public class AboutScreen extends Screen {
                 + "История поиска хранится лишь на устройстве.", null, null);
         Cards.row(c, pr, Icons.CHECK, "Проверка файлов", "Перед установкой контрольная сумма (xxHash64) сверяется с данными каталога. "
                 + "Ставит приложения системный установщик Android — только с вашего подтверждения.", null, null);
-        Cards.row(c, pr, Icons.UPDATE, "Быстро и легко", "Нативное приложение меньше 200 КБ без сторонних библиотек: мгновенный запуск, минимум батареи и памяти.", null, null);
+        Cards.row(c, pr, Icons.UPDATE, "Быстро и легко", "Нативное приложение около 0,2 МБ без сторонних библиотек: мгновенный запуск, минимум батареи и памяти.", null, null);
         Cards.row(c, pr, Icons.LIST, "Открытый код", "Лицензия GPLv3: код можно читать, менять и собирать самостоятельно. "
                 + "Основа — открытый клиент OpenStore (автор mi6e4ka, GPLv3).", null, null);
         col.addView(pr);

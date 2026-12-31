@@ -146,7 +146,7 @@ public class Updates {
                         current.clear(); current.addAll(newCurrent);
                         notFound.clear(); notFound.addAll(newNotFound);
                         maybe.clear();
-                        if (err == null) checkVersionNames(new ArrayList<>(newCurrent));
+                        if (err == null && !Prefs.fast()) checkVersionNames(new ArrayList<>(newCurrent));   // в быстром режиме не тратим до 60 лишних запросов
                         skipped.clear(); skipped.addAll(newSkipped);
                         error = err;
                         lastScan = System.currentTimeMillis();
@@ -233,6 +233,7 @@ public class Updates {
                         if (scanMark != nameCheckSeq) return;
                         maybe.clear();
                         maybe.addAll(found);
+                        persist();                              // «Возможно, есть новая версия» тоже переживёт перезапуск
                         if (listener != null) listener.run();
                     }
                 });
@@ -254,7 +255,10 @@ public class Updates {
             if (system || ai.packageName.equals(c.getPackageName()) || !seen.add(ai.packageName)) continue;
             if (black.contains(ai.packageName)) continue;      // чёрный список: приложение не проверяется совсем
             String src = source(pm, ai.packageName);
-            if ((groupOf(src) & mask) == 0) continue;
+            int grp = groupOf(src);
+            if ((grp & mask) == 0) continue;
+            // установлено из RuStore/Витрины/OpenStore — значит, подпись совпадает с каталогом: старая пометка о конфликте больше не верна
+            if (grp == 1 && Prefs.isConflict(ai.packageName)) Prefs.setConflict(ai.packageName, false);
             try {
                 PackageInfo pi = pm.getPackageInfo(ai.packageName, 0);
                 Inst a = new Inst();
@@ -316,6 +320,7 @@ public class Updates {
             org.json.JSONObject o = new org.json.JSONObject();
             o.put("p", it.info.pkg); o.put("a", it.info.appId); o.put("n", it.info.name); o.put("ic", it.info.icon);
             o.put("v", it.info.versionCode); o.put("w", it.info.whatsNew); o.put("ins", it.installed); o.put("insn", it.installedName);
+            o.put("sn", it.storeName);
             a.put(o);
         }
         return a;
@@ -329,6 +334,7 @@ public class Updates {
             org.json.JSONObject o = new org.json.JSONObject();
             o.put("t", lastScan); o.put("total", total);
             o.put("u", itemsJson(updates)); o.put("c", itemsJson(current)); o.put("s", itemsJson(skipped));
+            o.put("m", itemsJson(maybe)); o.put("n", itemsJson(notFound));
             json = o.toString();
         } catch (Throwable t) { return; }
         final java.io.File f = new java.io.File(App.inst.getFilesDir(), CACHE_FILE);
@@ -360,6 +366,7 @@ public class Updates {
             n.pkg = pkg; n.appId = o.optLong("a"); n.name = o.optString("n"); n.icon = o.optString("ic");
             n.versionCode = o.optLong("v"); n.whatsNew = o.optString("w");
             it.info = n; it.installed = ins; it.installedName = Util.installedVersionName(c, pkg);
+            it.storeName = o.optString("sn");
             if (checkVersion && n.versionCode > 0 && ins >= n.versionCode) toCurrent.add(it); else out.add(it);
         }
     }
@@ -379,15 +386,53 @@ public class Updates {
             org.json.JSONObject o = new org.json.JSONObject(new String(b, "UTF-8"));
             Set<String> black = Prefs.blacklist();
             List<Item> u = new ArrayList<>(), cu = new ArrayList<>(), sk = new ArrayList<>(), moved = new ArrayList<>();
+            List<Item> mb = new ArrayList<>(), nf = new ArrayList<>();
             readItems(c, o.optJSONArray("u"), black, true, u, moved);
             readItems(c, o.optJSONArray("c"), black, false, cu, moved);
             readItems(c, o.optJSONArray("s"), black, false, sk, moved);
+            readItems(c, o.optJSONArray("m"), black, false, mb, new ArrayList<Item>());
+            readItems(c, o.optJSONArray("n"), black, false, nf, new ArrayList<Item>());
             cu.addAll(moved);
             updates.clear(); updates.addAll(u);
             current.clear(); current.addAll(cu);
             skipped.clear(); skipped.addAll(sk);
+            maybe.clear(); maybe.addAll(mb);
+            notFound.clear(); notFound.addAll(nf);
             total = o.optInt("total");
             lastScan = o.optLong("t");
         } catch (Throwable ignored) { }
+    }
+
+    /** Убирает пакет из всех списков (например, когда пользователь выбрал «Больше не проверять»). */
+    static void removeFromLists(String pkg) {
+        removeFrom(updates, pkg);
+        removeFrom(current, pkg);
+        removeFrom(skipped, pkg);
+        removeFrom(maybe, pkg);
+        removeFrom(notFound, pkg);
+        persist();
+    }
+
+    private static void removeFrom(List<Item> l, String pkg) {
+        for (int i = l.size() - 1; i >= 0; i--) if (l.get(i).info.pkg.equals(pkg)) l.remove(i);
+    }
+
+    /** Убирает из списков приложения, которые больше не установлены. Вызывать из главного потока. */
+    static void pruneUninstalled(Context c) {
+        boolean changed = false;
+        changed |= prune(updates, c);
+        changed |= prune(current, c);
+        changed |= prune(skipped, c);
+        changed |= prune(maybe, c);
+        changed |= prune(notFound, c);
+        if (changed) persist();
+    }
+
+    private static boolean prune(List<Item> l, Context c) {
+        boolean changed = false;
+        for (int i = l.size() - 1; i >= 0; i--) {
+            if (Util.installedVersion(c, l.get(i).info.pkg) < 0) { l.remove(i); changed = true; }
+        }
+        return changed;
     }
 }
